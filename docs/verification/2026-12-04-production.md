@@ -45,3 +45,17 @@
 
 項目3・10・11・12 は、有効期限24時間の Access サービストークン `agenthub-prod-verify-20261204` と、本番の Access アプリにそのトークンだけを通す一時ポリシーを作って確認した。確認後、ポリシーとトークンを Cloudflare から削除し、手元の保存ファイルも削除した。現在の本番の Access は、所有者のみを許可する元のポリシーだけで、未認証の要求は 302 になる。確認の過程で、ログイン失敗3件、管理者のログインとログアウト各1件が監査ログに残っている。
 
+## 追記: 本番URLの独自ドメイン化（2026-12-05、承認用 PR #19 をユーザー承認「1. マージする（Y）」でマージ）
+
+| 確認 | 結果 | 根拠 |
+| --- | --- | --- |
+| 公開前の保護 | 成功 | 配備の前に Access アプリへ `agenthub.mirai-dx-platform.com` を追加。配備後、未認証の全パス（画面・API・ログイン POST・偽の認証 Cookie）が 302 |
+| TLS | 成功 | 証明書 CN=mirai-dx-platform.com（Google Trust Services）、TLS 1.3 |
+| 旧URL | 無効 | `agenthub.kensan1969.workers.dev` は 404（workers_dev 無効） |
+| 本番API の許可 Origin | 変更 | `CORS_ORIGINS=https://agenthub.mirai-dx-platform.com` に変更して再起動。旧URL からの状態変更は 403 |
+| 画面からのログイン | 成功 | ユーザーのブラウザで確認。Worker が独自ドメインの要求を処理し（200）、本番API が login 200・me 200・bootstrap 200 を返した |
+
+配備したのは Worker Version `411407e1-c418-496d-965f-db6692054b34`（commit `52a0bf7`）。
+
+不具合と対応（2 Round）: 最初、ユーザーの画面に「There is nothing here yet」（無効にした workers.dev の応答）が出た。Access アプリの対象に workers.dev が残っていたため、認証後の戻り先が workers.dev になっていた。Access の対象を独自ドメインだけにして解消した。
+
