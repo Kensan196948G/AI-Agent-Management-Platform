@@ -1,5 +1,4 @@
 // Agent Hub 本番の Worker（静的配信 + /api の中継）。秘密情報はここに書かない。
-// 本番の Workers VPC サービスID は作成後に追加する（docs/deployment.md「本番」）。
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "agenthub",
@@ -15,8 +14,10 @@
     "html_handling": "none",
     "not_found_handling": "none"
   },
+  // 本番API への経路（Workers VPC サービス agenthub-prod-api → 本番Tunnel → PC 上の 127.0.0.1:19850）。IDは秘密ではない。
+  "vpc_services": [{ "binding": "API", "service_id": "01a24151-2f41-74f2-9795-04b4e75b219b" }],
   "vars": {
-    // ローカル確認用の既定値。本番は Tunnel 側のホスト名（VPC サービス経由）に置き換える。
+    // 中継先のURL。VPC サービス経由のときも、PC 側から見た宛先（127.0.0.1:19850）を指定する。
     "API_ORIGIN": "http://127.0.0.1:19850"
   },
   "observability": { "enabled": true }
