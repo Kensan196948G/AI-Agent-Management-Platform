@@ -125,7 +125,7 @@ pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
 - 本番環境の変更は行いません。Previewは架空データ専用です。
 - 主WebUIはサンプルのUIにDBブリッジを注入しています。ポリシー・実行監視・脆弱性調査・資産台帳・実行統計はデモデータのままです。
 - 公開URLのサンプルはデモPINで自動ログインするため、閲覧者がデモDBを操作できます。実データは置かず、外部公開時はCloudflare Accessを設定してください。
-- CI（`.github/workflows/ci.yml`）はPRと`main`で実行します。`main`の必須チェック指定（ブランチ保護）は未設定です。
+- CI（`.github/workflows/ci.yml`）はPRと`main`で実行します。`main`は`verify`と`security`の成功をマージの必須条件にしています（管理者は迂回できる設定です）。
 - OpenDesign は `http://127.0.0.1:5173` で起動できます（`docs/deployment.md`）。公開TunnelはAPIが無認証のため停止しています。
 
 ## ドキュメント
