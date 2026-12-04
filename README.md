@@ -73,7 +73,7 @@ PINは全員 `1234`（デモ専用）。ログイン画面にも案内を表示�
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm test           # 32件（ドメイン14 / API 18）
+pnpm test           # 37件（ドメイン14 / API 23）
 pnpm build
 pnpm test:e2e       # Playwright（主要3フロー）
 ```

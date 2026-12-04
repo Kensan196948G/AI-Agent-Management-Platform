@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | 認証 | PIN（4桁）をscrypt（salt付き）で保存。セッションは32バイト乱数のSHA-256のみDB保存 | `api.test.ts` 認証、E2E login |
 | セッション | HttpOnly / SameSite=Lax / Path=/ / 12時間TTL。期限切れはログイン時に削除 | コード、E2E Cookie |
-| 認可 | 6ロールの権限表を共有契約に定義。APIでロール・作成者・段階担当を検査 | 32→35件のテスト、E2E |
+| 認可 | 6ロールの権限表を共有契約に定義。APIでロール・作成者・段階担当を検査 | 37件のテスト、E2E |
 | 職務分離 | 提出者本人は審査不可。段階の担当ロールのみ判断可。L4は同一ロール2回不可 | `api.test.ts` |
 | CSRF | 状態変更リクエストの `Origin` を許可リストで検査（Cookie認証のため） | 新規テスト（evil.example→403） |
 | 入力検証 | zodで型・長さ・列挙を検証。本文上限512KB | バリデーションテスト |
@@ -58,6 +58,6 @@
 
 ## 5. 参照した検証
 
-- `pnpm test` 35件（`docs/test.md`）
+- `pnpm test` 37件（`docs/test.md`）
 - `docs/verification/2026-12-04-preview-api-e2e.md`（Cloudflare Tunnel経由 19/19 PASS）
 - `pnpm db:verify`（監査鎖 valid）
