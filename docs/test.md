@@ -29,7 +29,9 @@
 | 空DB再現 | `createdb` → `db:migrate` → `db:seed` → API起動 → E2E | **19/19 PASS**（別DB・別ポート、`docs/verification/2026-12-04-clean-rebuild.md`） |
 | UI E2E（ローカル） | `pnpm --filter @agenthub/web test:e2e` | **10/10 PASS**（31.6s） |
 | UI E2E（コンソールPreview） | 同上（`E2E_BASE_URL=https://agenthub-console.mirai-dx-platform.com`） | **10/10 PASS**（48.8s、Cloudflare Tunnel→API→PostgreSQL） |
-| サンプル100%配信 | 公開URLの応答SHA-256を添付と比較 | **一致**（`docs/verification/2026-12-04-sample-verbatim.md`） |
+| サンプル原本の同一性 | `/raw` の応答SHA-256を添付と比較 | **一致**（`docs/verification/2026-12-04-sample-verbatim.md`） |
+| サンプル×DBブリッジ（参照） | 公開URLで agents/requests/lendings/audit をDBから表示 | agents 7 / requests 5 / lendings 2 / audit 47（`docs/verification/2026-12-04-sample-db-bridge.md`） |
+| サンプル×DBブリッジ（書込） | S04承認・S02申請・S05承認/鍵・S09停止・S03提出 | すべてDBに反映（同記録） |
 | Preview API E2E | `pnpm --filter @agenthub/api e2e:preview` | **19/19 PASS**（Cloudflare Tunnel→API→PostgreSQL、`docs/verification/2026-12-04-preview-api-e2e.md`） |
 
 ## テストの内訳（37件）

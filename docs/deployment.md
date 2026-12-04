@@ -4,8 +4,11 @@
 
 ```text
 ブラウザ
-  │ https://agenthub-mvp.mirai-dx-platform.com      ← 主WebUI: 添付サンプルV1.2を100%そのまま配信
-  │   Cloudflare Tunnel（agenthub-mvp）→ 127.0.0.1:19752（静的サーバ）
+  │ https://agenthub-mvp.mirai-dx-platform.com      ← 主WebUI: 添付サンプルV1.2 + DBブリッジ
+  │   Cloudflare Tunnel（agenthub-mvp）→ 127.0.0.1:19752（静的サーバ + /api プロキシ）
+  │     ├ /        : サンプルHTML + db-bridge.js を注入
+  │     ├ /raw     : 原本HTML（SHA-256一致）
+  │     └ /api/*   : 127.0.0.1:19750 Fastify API → PostgreSQL
   │
   │ https://agenthub-console.mirai-dx-platform.com  ← 実DB版コンソール
   │   Cloudflare Tunnel（agenthub-mvp）→ 127.0.0.1:19751 Vite preview
@@ -51,7 +54,7 @@
 # 1) API（PostgreSQLは起動済みのこと）
 cd apps/api && LOGIN_RATE_LIMIT_MAX=200 npx tsx src/index.ts     # 127.0.0.1:19750
 
-# 2) 主WebUI: サンプルを100%配信
+# 2) 主WebUI: サンプル + DBブリッジ（/api をプロキシ）
 node scripts/sample-preview.mjs                                   # 127.0.0.1:19752
 
 # 3) コンソール（実DB版。ビルド済みのdistを配信。 /api をAPIへプロキシ）
