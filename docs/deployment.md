@@ -94,15 +94,15 @@ cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --
 
 | 項目 | 値 |
 | --- | --- |
-| 公開URL | `https://agenthub.<アカウントのサブドメイン>.workers.dev`（Cloudflare Access で保護） |
+| 公開URL | `https://agenthub.mirai-dx-platform.com`（Cloudflare Access で保護） |
 | Worker | `apps/edge`（`wrangler.jsonc`、静的ファイルは `pnpm --filter @agenthub/edge build`） |
 | API | この PC で `APP_MODE=production` の Fastify（127.0.0.1:19850） |
 | DB | `agenthub_prod`（実行用ロールは最小権限。デモデータなし） |
 | 経路 | Worker → Workers VPC サービス → 本番Tunnel → 127.0.0.1:19850 |
-| 公開URL（実値） | `https://agenthub.kensan1969.workers.dev` |
+| 公開URL（実値） | `https://agenthub.mirai-dx-platform.com`（独自ドメイン。workers.dev は無効） |
 | Tunnel | `agenthub-prod`（`c9f9f58d-a2d6-4f47-9888-0f432e2dd83c`、ローカル管理、QUIC） |
 | Workers VPC サービス | `agenthub-prod-api`（`01a24151-2f41-74f2-9795-04b4e75b219b`、http 127.0.0.1:19850） |
-| Access アプリ | `agenthub-production`（`d3804eec-b0f8-474b-a31e-85d5c90ff638`、所有者のみ） |
+| Access アプリ | `agenthub-production`（`d3804eec-b0f8-474b-a31e-85d5c90ff638`、所有者のみ。対象は独自ドメインと workers.dev） |
 | 本番の設定・秘密 | この PC の `~/.config/agenthub/`（700。`prod.env`・`prod-pins.tsv`・`tunnel.json` は 600）。リポジトリには置かない |
 | 起動 | `~/.config/agenthub/start-prod.sh`（本番API と本番Tunnel。PC再起動後は手動で実行。自動起動は設定しない） |
 | ログ | `~/.local/state/agenthub/`（`prod-api.log`・`prod-tunnel.log`） |
