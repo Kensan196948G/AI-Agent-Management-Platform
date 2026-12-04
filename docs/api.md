@@ -128,6 +128,9 @@ Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web 
 - 利用申請・貸出: admin / approver / auditor / security は全件、それ以外は自分の分。貸出は有効なものだけ
 - 監査ログ: admin / auditor / security は直近100件、それ以外はダッシュボードと同じ直近12件
 - 停止中の状態表記はサンプル画面に合わせて「停止中」
+- 下書きは含めない
+
+ログインの回数制限は `CF-Connecting-IP`（無ければ接続元アドレス）ごとに数えます。
 
 形式の不正なID・日付は400（`VALIDATION_ERROR`）を返します。
 

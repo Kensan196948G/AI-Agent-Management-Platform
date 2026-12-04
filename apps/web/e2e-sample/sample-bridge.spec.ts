@@ -60,7 +60,8 @@ test('DBのデータがサンプルUIに表示され、監査ログの検証が�
       audit: S.audit.length,
     };
   });
-  expect(state.agents).toHaveLength(7);
+  // Seedは7件だが、下書きの1件はサンプル画面に出さない。
+  expect(state.agents).toHaveLength(6);
   expect(state.agents.map((agent) => agent.id)).toContain('AGT-2026-0001');
   expect(state.reviewCount).toBeGreaterThanOrEqual(2);
   // Seedの貸出は2件だが、返却済みの1件は「貸出中」に含めない。
@@ -117,6 +118,8 @@ test('S02→S05 利用申請・承認・鍵発行がDBに反映される', async
   await page.waitForTimeout(500);
   const purpose = `E2E: DBブリッジ経由の利用申請 ${Date.now()}`;
   await page.locator('#u-purpose').fill(purpose);
+  // 固定日付の選択肢は期限が来ると過去になるため、当日起点の選択肢を使う。
+  await page.locator('#u-period').selectOption({ label: '1か月（試行）' });
   await page.locator('[data-act="requestUse"]').click();
   await page.waitForTimeout(2000);
 
@@ -260,7 +263,31 @@ test('S09→S05 停止中のエージェントの再開申請を承認するとD
 });
 
 test('S03 差し戻し後の再提出がDBに第2版として反映される', async ({ page, request }) => {
-  const target = (await agentStatuses(request)).find((agent) => agent.name.startsWith('[E2E-LAB]'));
+  // 記号を含む指示文を持つエージェントを、開発者としてAPIで提出しておく。
+  const markup = 'あなたは社内規程の案内役です。回答には "文書名" と <条番号> を必ず示してください。';
+  await request.post('/api/auth/login', { data: { login: 'developer', pin: '1234' } });
+  const name = `[E2E-RE] 記号確認 ${Date.now()}`;
+  const created = await request.post('/api/agents', {
+    data: {
+      name,
+      purpose: '差し戻し後の再提出で指示文が変わらないことを確認します',
+      templateKey: 'qa',
+      department: '情報システム',
+      ownerName: '田中 開発',
+      deputyName: '佐藤 基盤',
+      userScope: 'hq',
+      modelKey: 'std',
+      instructions: markup,
+      prohibitions: '・推測で回答しない\n・個人情報を出力しない',
+      tools: ['doc-search'],
+      knowledge: [],
+      guards: { pii: true, inj: true, cite: true, human: true, rate: true },
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const createdId = (await created.json()).id as string;
+  expect((await request.post(`/api/agents/${createdId}/submit`)).ok()).toBe(true);
+  const target = (await agentStatuses(request)).find((agent) => agent.id === createdId);
   expect(target).toBeTruthy();
   const detail = (await (await request.get(`/api/agents/${target!.id}`)).json()).agent;
   const current = detail.reviews.find((review: { status: string }) => review.status === 'current');
@@ -298,6 +325,9 @@ test('S03 差し戻し後の再提出がDBに第2版として反映される', a
       return `${agent?.status}:v${agent?.version}`;
     })
     .toBe('in_review:v2');
+  await apiLogin(request);
+  const saved = (await (await request.get(`/api/agents/${target!.id}`)).json()).agent;
+  expect(saved.instructions).toBe(markup);
 });
 
 test('S04 L3の試験運用を利用者が承認できる', async ({ page, request }) => {

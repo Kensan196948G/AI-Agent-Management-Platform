@@ -19,8 +19,7 @@ const AGENT_STATUS: Record<string, string> = {
   suspended: '停止中',
   in_review: '審査中',
   rejected: '差し戻し',
-  // サンプルのカタログは「返却済」を除外する。下書き・廃止を申請対象に見せないための対応。
-  draft: '返却済',
+  // サンプルのカタログは「返却済」を除外する。廃止は過去の申請から参照されるため残してこの表記にする。
   retired: '返却済',
 };
 
@@ -166,7 +165,9 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
 
     const toolNameByKey = new Map<string, string>(toolRows.rows.map((row) => [row.key, row.name]));
     const modelNameByKey = new Map<string, string>(modelRows.rows.map((row) => [row.key, row.name]));
-    const agents = agentRows.rows.filter((row) => accessAllowed(row, user)).map((row) => {
+    // 下書きはサンプル画面に扱う場所がなく、状態表記もないため含めない（編集はコンソール版）。
+    const visibleRows = agentRows.rows.filter((row) => row.status !== 'draft' && accessAllowed(row, user));
+    const agents = visibleRows.map((row) => {
       const meta = TEMPLATE_META[row.template_key] ?? TEMPLATE_META.blank;
       return {
         id: displayId(row),

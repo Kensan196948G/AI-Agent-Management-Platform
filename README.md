@@ -105,7 +105,7 @@ PINは全員 `1234`（デモ専用）。ログイン画面にも案内を表示�
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm test                    # 46件（ドメイン14 / API 23 / 整合性・参照範囲9）
+pnpm test                    # 48件（ドメイン14 / API 23 / 整合性・参照範囲9 / ログイン制限2）
 pnpm audit                   # 開発依存を含む脆弱性監査
 pnpm build
 pnpm --filter @agenthub/web test:e2e       # 実DB版コンソールのUI E2E 10件（API/Web起動が必要）
