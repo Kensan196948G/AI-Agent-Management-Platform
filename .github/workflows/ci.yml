@@ -53,6 +53,18 @@ jobs:
       - name: DBバックアップ → 別DBへ復元 → DB検証
         run: |
           shellcheck scripts/ops/backup-db.sh
+          # DB サーバ（postgres:16）と同じ版のクライアントを使う（本番も版16に固定している）
+          ls /usr/lib/postgresql/
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends postgresql-client-16
+          fi
+          # 版が食い違うとバックアップを止めることを確かめる（新しい版のクライアントで実行）
+          newest=$(ls /usr/lib/postgresql/ | sort -n | tail -1)
+          if [ "$newest" != 16 ]; then
+            if PATH="/usr/lib/postgresql/$newest/bin:$PATH" AGENTHUB_BACKUP_DB=agenthub_ci AGENTHUB_BACKUP_DIR="$RUNNER_TEMP/x" \
+                bash scripts/ops/backup-db.sh; then echo "version mismatch was not detected"; exit 1; fi
+          fi
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
           export AGENTHUB_BACKUP_DB=agenthub_ci AGENTHUB_BACKUP_DIR="$RUNNER_TEMP/backups"
           # 保持の確認用に、期限切れの古いファイルを9個置く（新しい順に7個は残る）
           mkdir -p "$AGENTHUB_BACKUP_DIR"

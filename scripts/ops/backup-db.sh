@@ -35,6 +35,14 @@ out="$DIR/$DB-$stamp.dump"
 tmp="$out.partial"
 trap 'rm -f -- "$tmp"' EXIT
 
+# クライアントの版を DB サーバの版と揃える。新しい版の pg_dump で取ると、同じ版の pg_restore でしか戻せず、
+# 復元時に未知の設定（transaction_timeout 等）で失敗する。Debian 系では PGCLUSTER=<版>/<クラスタ> で選ぶ。
+server_major="$(psql -X -d "$DB" -Atc 'show server_version_num')"
+server_major="$((server_major / 10000))"
+client_major="$(pg_dump --version | grep -oE '[0-9]+' | head -1)"
+[[ "$client_major" == "$server_major" ]] ||
+  fail "pg_dump is version $client_major but the server is $server_major (set PGCLUSTER=$server_major/<cluster> or PATH)"
+
 pg_dump -d "$DB" -Fc -f "$tmp"
 [[ -s "$tmp" ]] || fail "dump is empty"
 # 読み戻せる形式かを確かめてから正式な名前にする（途中で失敗したものは .partial のまま消える）。
