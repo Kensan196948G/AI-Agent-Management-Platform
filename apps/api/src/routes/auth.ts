@@ -34,7 +34,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: AppDeps): P
 
   app.post(
     '/api/auth/login',
-    { config: { rateLimit: { max: config.nodeEnv === 'test' ? 1000 : 10, timeWindow: '1 minute' } } },
+    { config: { rateLimit: { max: config.nodeEnv === 'test' ? 1000 : config.loginRateLimitMax, timeWindow: '1 minute' } } },
     async (request, reply) => {
       const body = loginSchema.parse(request.body);
       // 期限切れセッションを掃除してから認証する。
@@ -58,7 +58,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: AppDeps): P
       }
 
       const { token, expiresAt } = await createSession(deps.pool, row.id);
-      setSessionCookie(reply, token, expiresAt);
+      setSessionCookie(reply, token, expiresAt, request.protocol === 'https');
       await withTransaction(deps.pool, (client) =>
         writeAudit(client, {
           actorId: row.id,

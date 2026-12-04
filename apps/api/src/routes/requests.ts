@@ -26,8 +26,8 @@ export async function registerRequestRoutes(app: FastifyInstance, deps: AppDeps)
   app.post('/api/usage-requests', async (request, reply) => {
     const user = requireUser(request);
     const input = usageRequestSchema.parse(request.body);
-    const id = await createUsageRequest(deps.pool, user, input);
-    return reply.code(201).send({ id });
+    const created = await createUsageRequest(deps.pool, user, input);
+    return reply.code(201).send(created);
   });
 
   app.post('/api/usage-requests/:id/decision', async (request) => {

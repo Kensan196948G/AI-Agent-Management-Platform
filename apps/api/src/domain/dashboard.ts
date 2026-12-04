@@ -1,4 +1,4 @@
-import type { AuditEvent, DashboardView, RiskLevel, Role, ReviewStepKey, SessionUser } from '@agenthub/shared';
+import { STEP_LABEL, type AuditEvent, type DashboardView, type RiskLevel, type Role, type ReviewStepKey, type SessionUser } from '@agenthub/shared';
 import type { DbPool } from '../db';
 
 function iso(value: Date | string | null | undefined): string | null {
@@ -6,7 +6,7 @@ function iso(value: Date | string | null | undefined): string | null {
 }
 
 function canActOnStep(role: Role, stepKey: ReviewStepKey, assigneeRole: string, requiredApprovals: number): boolean {
-  if (role === 'admin') return true;
+  // 段階ごとの担当ロールだけが判断できる（基盤管理者も最終承認以外は担当しない）。
   if (stepKey === 'final' && requiredApprovals > 1 && role === 'security') return true;
   return assigneeRole === role;
 }
@@ -82,7 +82,7 @@ export async function getDashboard(pool: DbPool, user: SessionUser): Promise<Das
     alerts.push({
       kind: 'overdue',
       severity: 'warn',
-      message: `審査が目安日数を超過: ${step.agentName} / ${step.stepKey}`,
+      message: `審査が目安日数を超過: ${step.agentName} / ${STEP_LABEL[step.stepKey]}`,
       targetId: step.agentId,
     });
   }

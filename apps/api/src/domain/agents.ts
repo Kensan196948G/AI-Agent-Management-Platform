@@ -319,7 +319,7 @@ export async function loadTimeline(pool: DbPool, agentId: string, limit = 50): P
 }
 
 export interface ListAgentOptions {
-  view: 'catalog' | 'workshop' | 'review' | 'all';
+  view: 'catalog' | 'workshop' | 'review' | 'all' | 'operations';
   q?: string;
   status?: AgentStatus;
   level?: number;
@@ -343,6 +343,11 @@ export async function listAgents(pool: DbPool, user: SessionUser, opts: ListAgen
     } else {
       conditions.push(`a.status = 'in_review'`);
     }
+  } else if (opts.view === 'operations') {
+    if (user.role !== 'admin' && user.role !== 'security') {
+      throw forbidden('運用一覧は基盤管理者またはセキュリティ担当のみ表示できます');
+    }
+    conditions.push(`a.status in ('published', 'suspended')`);
   } else if (opts.view === 'review') {
     conditions.push(`a.status = 'in_review'`);
     params.push(user.role);

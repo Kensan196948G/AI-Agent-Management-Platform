@@ -30,7 +30,11 @@ export interface CreateUsageInput {
   periodEnd: string;
 }
 
-export async function createUsageRequest(pool: DbPool, user: SessionUser, input: CreateUsageInput): Promise<string> {
+export async function createUsageRequest(
+  pool: DbPool,
+  user: SessionUser,
+  input: CreateUsageInput,
+): Promise<{ id: string; requestNo: string }> {
   if (!can(user.role, 'request')) throw forbidden('利用申請を行う権限がありません');
   if (input.periodEnd < input.periodStart) throw badRequest('期間の終了日は開始日以降にしてください');
   return withTransaction(pool, async (client) => {
@@ -49,7 +53,7 @@ export async function createUsageRequest(pool: DbPool, user: SessionUser, input:
       action: 'request.created', targetType: 'usage_request', targetId: inserted.rows[0].id,
       detail: { requestNo, agentId: agent.agent_id ?? agent.name, agentUuid: agent.id, periodStart: input.periodStart, periodEnd: input.periodEnd },
     });
-    return inserted.rows[0].id;
+    return { id: inserted.rows[0].id, requestNo };
   });
 }
 

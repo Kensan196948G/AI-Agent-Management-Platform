@@ -24,7 +24,7 @@ export async function registerAgentRoutes(app: FastifyInstance, deps: AppDeps): 
       level?: string;
       ids?: string;
     };
-    const view = (query.view ?? 'catalog') as 'catalog' | 'workshop' | 'review' | 'all';
+    const view = (query.view ?? 'catalog') as 'catalog' | 'workshop' | 'review' | 'all' | 'operations';
     const agents = await listAgents(deps.pool, user, {
       view,
       q: query.q?.trim() || undefined,

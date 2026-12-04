@@ -50,11 +50,11 @@ export async function destroySession(pool: DbPool, token: string): Promise<void>
   await pool.query(`delete from sessions where token_hash = $1`, [sha256(token)]);
 }
 
-export function setSessionCookie(reply: FastifyReply, token: string, expiresAt: Date): void {
+export function setSessionCookie(reply: FastifyReply, token: string, expiresAt: Date, httpsRequest = false): void {
   reply.setCookie(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.cookieSecure,
+    secure: config.cookieSecure || httpsRequest,
     path: '/',
     expires: expiresAt,
   });

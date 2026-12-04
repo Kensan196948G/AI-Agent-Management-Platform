@@ -1,6 +1,6 @@
 # テスト計画と結果
 
-最終更新: 2026-12-04（WebUI実装前）
+最終更新: 2026-12-04（WebUI実装後）
 
 ## 環境
 
@@ -27,6 +27,8 @@
 | 依存監査 | `pnpm audit --prod` | **No known vulnerabilities found**（zod 4.6.7へ更新） |
 | DB復旧 | `pg_dump` → `pg_restore` → `db:verify` | 復元先で件数一致・監査鎖 valid（`docs/verification/2026-12-04-db-restore.md`） |
 | 空DB再現 | `createdb` → `db:migrate` → `db:seed` → API起動 → E2E | **19/19 PASS**（別DB・別ポート、`docs/verification/2026-12-04-clean-rebuild.md`） |
+| UI E2E（ローカル） | `pnpm --filter @agenthub/web test:e2e` | **10/10 PASS**（31.6s） |
+| UI E2E（Preview） | 同上（`E2E_BASE_URL=https://agenthub-mvp.mirai-dx-platform.com`） | **10/10 PASS**（49.9s、Cloudflare Tunnel→API→PostgreSQL） |
 | Preview API E2E | `pnpm --filter @agenthub/api e2e:preview` | **19/19 PASS**（Cloudflare Tunnel→API→PostgreSQL、`docs/verification/2026-12-04-preview-api-e2e.md`） |
 
 ## テストの内訳（37件）
@@ -46,12 +48,18 @@
 - 失敗ログインの監査記録（PIN非記録）、Origin検査（CSRF）、セキュリティヘッダー
 - L0（セキュリティ審査なし）とL4（2名承認・同一ロール拒否）の承認ルート
 
-## 未実施（WebUI・Preview実装後）
+## UI検証（実施済み）
 
-- Playwright E2E（主要3フロー、Loading/Empty/エラー状態、キーボード操作）
-- Preview上の実動作確認（画面→API→PostgreSQL→再読込）
-- アクセシビリティ確認（フォーカス、ラベル、コントラスト）
-- 秘密情報のレスポンス・ログ非混入の実画面確認
+- Playwright E2E 10件: 主要3フロー、ロール別ナビ、Empty、入力エラー、Esc、キーボードログイン（`docs/verification/2026-12-04-ui-e2e.md`）
+- Preview上で同じ10件を実行し、画面→API→PostgreSQL→再表示を確認
+- フォーカス（Esc・キーボードログイン）、ラベル、状態バッジの文字併記を確認
+- 確認後、専用DBを再Seedしてデモ初期状態へ戻した
+
+## 未実施
+
+- 通信エラー状態（`page.route`のabort）の自動テスト
+- `@axe-core/playwright` による自動アクセシビリティ検査
+- コントラスト比の自動測定
 
 ## 既知の制約
 

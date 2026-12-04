@@ -18,8 +18,9 @@ export const config = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   sessionSecret: process.env.SESSION_SECRET ?? 'dev-only-secret-change-me-please-32chars',
   sessionTtlHours: Number(process.env.SESSION_TTL_HOURS ?? 12),
+  loginRateLimitMax: Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10),
   cookieSecure: process.env.COOKIE_SECURE === '1',
-  corsOrigins: (process.env.CORS_ORIGINS ?? 'http://127.0.0.1:19751,http://localhost:19751')
+  corsOrigins: (process.env.CORS_ORIGINS ?? 'http://127.0.0.1:19751,http://localhost:19751,http://127.0.0.1:4173,http://localhost:4173,https://agenthub-mvp.mirai-dx-platform.com')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),

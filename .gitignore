@@ -13,3 +13,4 @@ test-results/
 *.tsbuildinfo
 .dsh-task-state/
 .env.local
+.auth/

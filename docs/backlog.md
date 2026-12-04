@@ -22,13 +22,15 @@ MVPでは実装しないが、正式版へ進む場合に必要な項目。
 
 ## P3: 品質・運用
 
-13. **CI/CD**: GitHub Actions（型検査・Lint・テスト・E2E・Migration検証）。本セッションではローカルポリシーで作成不可。
+13. **CI/CD**: GitHub Actions（型検査・Lint・テスト・E2E・Migration検証）。本セッションではローカルポリシー（`.github/workflows` の書込禁止）で作成不可。手動で追加する場合は `.github/workflows/ci.yml` に `pnpm typecheck && pnpm lint && pnpm test && pnpm build` を定義する。
 14. **E2Eの拡充**: 全部面、権限別、エラー注入、アクセシビリティ（axe）。
 15. **モバイル対応**: 現場からの利用申請・停止申請に限定したレスポンシブ。
 16. **バックアップ自動化**: pg_dumpの定期取得、復旧訓練。
 17. **パフォーマンス**: 一覧のページネーション、インデックス見直し、N+1の解消。
 
 ## 既知の制約（環境起因）
+
+- Pages のカスタムドメインをプロジェクトへ紐付けるには Pages Write 権限が必要（MCPトークンには無い）。Tunnelで代替中。
 
 - `.github/workflows/*` の書込は self-evolution policy gate により拒否（DEPLOY=critical）。
 - 本ホストから `*.pages.dev` への外向き接続がポリシーでブロックされる。
