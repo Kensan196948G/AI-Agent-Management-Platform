@@ -87,22 +87,122 @@
       credentials: 'include',
       headers: headers,
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    }).then(function (response) {
-      return response.text().then(function (text) {
-        var data = null;
-        try {
-          data = text ? JSON.parse(text) : null;
-        } catch {
-          data = text;
-        }
-        if (response.status === 401 && MODE === 'production') goToLogin();
-        if (!response.ok) {
-          var message = data && data.error ? data.error.message : 'HTTP ' + response.status;
-          throw new Error(message);
-        }
-        return data;
+    }).then(
+      function (response) {
+        return response.text().then(function (text) {
+          var data = null;
+          try {
+            data = text ? JSON.parse(text) : null;
+          } catch {
+            data = text;
+          }
+          if (isUnreachable(response.status, data)) {
+            noteOutage();
+          } else {
+            noteReachable();
+          }
+          if (response.status === 401 && MODE === 'production') goToLogin();
+          if (!response.ok) {
+            var message = data && data.error ? data.error.message : 'HTTP ' + response.status;
+            var failure = new Error(message);
+            failure.status = response.status;
+            failure.code = data && data.error ? data.error.code : undefined;
+            failure.unreachable = isUnreachable(response.status, data);
+            throw failure;
+          }
+          return data;
+        });
+      },
+      function (error) {
+        // 通信そのものが失敗した（ネットワーク断・接続拒否など）。
+        noteOutage();
+        var failure = new Error('サーバーに接続できません（' + (error && error.message ? error.message : 'network error') + '）');
+        failure.unreachable = true;
+        throw failure;
+      },
+    );
+  }
+
+  /* ---------- サーバー停止中の案内 ---------- */
+  /**
+   * APIに届かない間（PCやAPIの停止・Tunnel切断）は画面上部に案内を出し、定期的に確認して復旧したら自動で再開する。
+   * 確認の間隔は既定30秒。E2E などで短くする場合だけ window.__DB_BRIDGE_RETRY_MS を使う（下限1秒）。
+   */
+  var OUTAGE_TEXT = '現在、サーバーが停止しています。復旧すると自動で再開します。しばらくしてから再読み込みしてください。';
+  var OUTAGE_ID = 'db-bridge-outage';
+  var outage = false;
+  var probeTimer = null;
+  var initialized = false;
+  var starting = false;
+
+  function retryInterval() {
+    var custom = Number(window.__DB_BRIDGE_RETRY_MS);
+    return custom > 0 ? Math.max(1000, custom) : 30000;
+  }
+
+  /** 中継（Worker・配信サーバ）が「APIに届かない」と返した、または中継の失敗とみなせる応答か。 */
+  function isUnreachable(status, data) {
+    if (data && typeof data === 'object' && data.error && data.error.code === 'UPSTREAM') return true;
+    return status === 502 || status === 503 || status === 504 || status === 530;
+  }
+
+  function showOutageBanner() {
+    if (document.getElementById(OUTAGE_ID) || !document.body) return;
+    var banner = document.createElement('div');
+    banner.id = OUTAGE_ID;
+    banner.setAttribute('role', 'alert');
+    banner.setAttribute('aria-live', 'assertive');
+    banner.textContent = OUTAGE_TEXT;
+    banner.style.cssText =
+      'position:fixed;top:0;left:0;right:0;z-index:99998;margin:0;padding:8px 16px;' +
+      'background:#fef3c7;color:#78350f;border-bottom:1px solid #f59e0b;' +
+      'font-size:13px;line-height:1.5;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.15)';
+    document.body.appendChild(banner);
+  }
+
+  function hideOutageBanner() {
+    var banner = document.getElementById(OUTAGE_ID);
+    if (banner) banner.remove();
+  }
+
+  function noteOutage() {
+    outage = true;
+    showOutageBanner();
+    scheduleProbe();
+  }
+
+  function noteReachable() {
+    if (!outage) return;
+    outage = false;
+    hideOutageBanner();
+    if (probeTimer) {
+      clearTimeout(probeTimer);
+      probeTimer = null;
+    }
+    resumeAfterOutage();
+  }
+
+  /** 停止中だけ、1回ずつ間隔をあけて確認する（同時に複数の確認を走らせない）。 */
+  function scheduleProbe() {
+    if (probeTimer) return;
+    probeTimer = setTimeout(function () {
+      probeTimer = null;
+      if (!outage) return;
+      // 結果は api() が noteOutage / noteReachable に反映する（停止中なら次の確認を予約する）。
+      api('/api/health').catch(function () {
+        /* noop */
       });
-    });
+    }, retryInterval());
+  }
+
+  /** 復旧したら、止まっていた初期化をやり直すか、表示中のデータを読み直す。 */
+  function resumeAfterOutage() {
+    if (starting) return;
+    if (!initialized || MODE === 'unknown' || (MODE === 'production' && !sessionUser)) {
+      start();
+      return;
+    }
+    run(refresh);
   }
 
   function login(role) {
@@ -568,9 +668,14 @@
         MODE = data && data.demo === false ? 'production' : 'demo';
       },
       function (error) {
+        // 起動時の判定に失敗した 5xx は、中継の失敗でなくてもAPIを使えない状態として案内する。
+        if (error && error.status >= 500) noteOutage();
         if (tries >= 3) {
           MODE = 'unknown';
-          toastError('サーバーに接続できません。時間をおいて再読み込みしてください（' + (error && error.message ? error.message : 'error') + '）', true);
+          // 停止中の案内（画面上部）を出している場合は、同じ内容のエラー表示を重ねない。
+          if (!outage) {
+            toastError('サーバーに接続できません。時間をおいて再読み込みしてください（' + (error && error.message ? error.message : 'error') + '）', true);
+          }
           throw error;
         }
         return new Promise(function (resolve) {
@@ -582,33 +687,60 @@
     );
   }
 
+  function loadAll() {
+    return loadMasters()
+      .then(refresh)
+      .then(function () {
+        initialized = true;
+      });
+  }
+
+  /** 画面の一度きりの準備（復旧後のやり直しでは呼ばない）。 */
   function boot() {
     applyProductionView();
     installFallbackTargets();
-    detectMode().then(function () {
-      if (MODE === 'demo') {
-        run(function () {
-          return loadMasters().then(refresh);
+    window.addEventListener('online', function () {
+      if (outage) {
+        api('/api/health').catch(function () {
+          /* noop */
         });
-        return;
       }
-      api('/api/auth/me').then(
-        function (data) {
-          sessionUser = data.user;
-          sessionRole = SAMPLE_ROLE_OF[data.user.role] || 'user';
-          showSessionRole(sessionRole);
-          rewriteWelcome();
-          run(function () {
-            return loadMasters().then(refresh);
-          });
+    });
+    start();
+  }
+
+  /** モード判定 → ログイン情報 → マスタとデータの読込。サーバー停止から復旧したときにも呼ぶ。 */
+  function start() {
+    starting = true;
+    return detectMode()
+      .then(
+        function () {
+          if (MODE === 'demo') {
+            run(loadAll);
+            return undefined;
+          }
+          return api('/api/auth/me').then(
+            function (data) {
+              sessionUser = data.user;
+              sessionRole = SAMPLE_ROLE_OF[data.user.role] || 'user';
+              showSessionRole(sessionRole);
+              rewriteWelcome();
+              run(loadAll);
+            },
+            function (error) {
+              // サーバー停止中はログイン画面へ移らず、復旧を待つ（案内は表示済み）。
+              if (error && error.unreachable) return;
+              goToLogin();
+            },
+          );
         },
         function () {
-          goToLogin();
+          /* 判定できない間は何もしない（停止中の案内、またはエラー表示で再読み込みを案内） */
         },
-      );
-    }, function () {
-      /* 判定できない間は何もしない（表示済みのエラーで再読み込みを案内） */
-    });
+      )
+      .then(function () {
+        starting = false;
+      });
   }
 
   /** 参照できる範囲はロールで違うため、切替のたびに読み直す。 */

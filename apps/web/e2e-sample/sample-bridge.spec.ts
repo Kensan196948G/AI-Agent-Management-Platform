@@ -479,3 +479,69 @@ test('タブのアイコンが設定され、取得できる', async ({ page, re
   expect(await icon.text()).toContain('<svg');
 });
 
+const OUTAGE_TEXT = '現在、サーバーが停止しています。復旧すると自動で再開します。しばらくしてから再読み込みしてください。';
+
+/** 停止からの復旧の確認を待つ間隔（既定30秒）をテスト用に短くする。原本のHTMLは変更しない。 */
+async function shortenRetry(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __DB_BRIDGE_RETRY_MS: number }).__DB_BRIDGE_RETRY_MS = 1000;
+  });
+}
+
+test('APIが停止中(503 UPSTREAM)は案内を出し、復旧すると案内を消して自動で再開する', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await shortenRetry(page);
+  // 本番 Worker が APIに届かないときに返す応答と同じもの。
+  await page.route('**/api/**', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      headers: { 'cache-control': 'no-store', 'retry-after': '60' },
+      body: JSON.stringify({ error: { code: 'UPSTREAM', message: 'APIに接続できません。しばらくしてから再試行してください' } }),
+    }),
+  );
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const banner = page.locator('#db-bridge-outage');
+  await expect(banner).toBeVisible();
+  await expect(banner).toHaveText(OUTAGE_TEXT);
+  await expect(banner).toHaveAttribute('role', 'alert');
+  await expect(banner).toHaveAttribute('aria-live', 'assertive');
+  // 起動時の再試行（約3秒）を終えても、案内は1つだけで、同じ内容のエラー表示を重ねない。
+  await page.waitForTimeout(4000);
+  await expect(banner).toHaveCount(1);
+  await expect(page.getByText(/DB接続: サーバーに接続できません/)).toHaveCount(0);
+  // サンプル原本の画面（メニュー）は表示されたまま。
+  await expect(page.locator('#nav')).toBeVisible();
+
+  await page.unroute('**/api/**');
+  await expect(banner).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForFunction(
+    () => Boolean((window as unknown as { __DB?: { source?: string } }).__DB?.source === 'db'),
+    undefined,
+    { timeout: 30_000 },
+  );
+  const agents = await page.evaluate(() => (window as unknown as { __S: { agents: unknown[] } }).__S.agents.length);
+  expect(agents).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+test('APIに接続できない(通信失敗)ときも案内を出し、復旧すると消える', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await shortenRetry(page);
+  await page.route('**/api/**', (route) => route.abort('connectionrefused'));
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const banner = page.locator('#db-bridge-outage');
+  await expect(banner).toBeVisible();
+  await expect(banner).toHaveText(OUTAGE_TEXT);
+  await page.unroute('**/api/**');
+  await expect(banner).toHaveCount(0, { timeout: 15_000 });
+  await page.waitForFunction(
+    () => Boolean((window as unknown as { __DB?: { source?: string } }).__DB?.source === 'db'),
+    undefined,
+    { timeout: 30_000 },
+  );
+  expect(errors).toEqual([]);
+});
+

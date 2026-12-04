@@ -1,0 +1,23 @@
+# Agent Hub 本番DBのバックアップを暗号化して PC の外（Cloudflare R2 agenthub-prod-backups）へ複製する。
+# agenthub-backup.service の成功後に起動する（OnSuccess）。置き場所: ~/.config/systemd/user/
+# 復号の秘密鍵は ~/.config/agenthub/backup-age-key.txt（600）と、PC の外（管理者が保管）にある。
+[Unit]
+Description=Agent Hub production DB offsite copy (age + R2)
+After=agenthub-backup.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.nvm/versions/node/v22.22.3/bin:/usr/local/bin:/usr/bin:/bin
+Environment=AGENTHUB_BACKUP_DB=agenthub_prod
+Environment=AGENTHUB_AGE_RECIPIENT_FILE=%h/.config/agenthub/backup-age-recipient.txt
+Environment=AGENTHUB_AGE_IDENTITY_FILE=%h/.config/agenthub/backup-age-key.txt
+Environment=AGENTHUB_OFFSITE_TARGET=r2:agenthub-prod-backups
+# Wrangler は本番チェックアウトに固定した版（ログイン済みの資格を使う）
+Environment=WRANGLER=%h/Projects/Business-Project/AgentHub-prod/apps/edge/node_modules/.bin/wrangler
+Environment=WRANGLER_SEND_METRICS=false
+ExecStart=/usr/bin/env bash %h/Projects/Business-Project/AgentHub-prod/scripts/ops/offsite-backup.sh
+TimeoutStartSec=300
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+Nice=10

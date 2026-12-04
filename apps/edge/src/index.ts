@@ -45,14 +45,38 @@ export async function proxyApi(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') init.body = await request.arrayBuffer();
 
   const upstream = env.API ?? { fetch: (input: Request | string, opts?: RequestInit) => fetch(input, opts) };
+  let response: Response;
   try {
-    return await upstream.fetch(target.toString(), init);
+    response = await upstream.fetch(target.toString(), init);
   } catch {
-    return Response.json(
-      { error: { code: 'UPSTREAM', message: 'APIに接続できません。しばらくしてから再試行してください' } },
-      { status: 502, headers: { 'cache-control': 'no-store' } },
-    );
+    return upstreamUnavailable();
   }
+  if (!isUpstreamFailure(response)) return response;
+  // 中継の失敗（Tunnel・VPC が返したエラーページ）は捨てて、APIの停止として揃える。
+  await response.body?.cancel().catch(() => undefined);
+  return upstreamUnavailable();
+}
+
+/**
+ * APIに届かなかったことを示す応答。画面（db-bridge.js / コンソール）は code: 'UPSTREAM' で
+ * 「サーバー停止中」の案内を出し、復旧を待って自動で再開する。
+ */
+function upstreamUnavailable(): Response {
+  return Response.json(
+    { error: { code: 'UPSTREAM', message: 'APIに接続できません。しばらくしてから再試行してください' } },
+    { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '60' } },
+  );
+}
+
+/**
+ * 上流の応答が「APIに届かなかった」ことを示すか。
+ * API（Fastify）自身の応答は常に JSON のため、JSON でない 5xx（Tunnel・VPC・Cloudflare のエラーページ、
+ * 502/503/504/530 など）だけを中継の失敗とみなす。API が返す JSON の 4xx/5xx（DB停止時の /api/health の 503 を含む）はそのまま返す。
+ */
+export function isUpstreamFailure(response: Response): boolean {
+  if (response.status < 500) return false;
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+  return !contentType.includes('application/json');
 }
 
 function withHeaders(response: Response, extra: Record<string, string>): Response {

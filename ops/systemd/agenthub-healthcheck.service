@@ -1,0 +1,11 @@
+# Agent Hub 本番の稼働確認（1回分）。agenthub-healthcheck.timer から5分ごとに起動する。
+# 結果: ~/.local/state/agenthub/healthcheck.json、停止と復旧の記録: availability.log
+[Unit]
+Description=Agent Hub production health check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash %h/Projects/Business-Project/AgentHub-prod/scripts/ops/healthcheck.sh
+TimeoutStartSec=60
+UMask=0077
+NoNewPrivileges=yes
