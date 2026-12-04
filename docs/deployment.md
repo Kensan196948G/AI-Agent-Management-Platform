@@ -163,7 +163,7 @@ cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --
 確認と復元:
 
 - 実行結果は `journalctl --user -u agenthub-backup.service`、次回の予定は `systemctl --user list-timers agenthub-backup.timer`。
-- 復元は、必ず別の DB へ戻して確かめてから入れ替える。`createdb <別DB>` → `pg_restore --no-owner -d <別DB> <ファイル>` → `PGDATABASE=<別DB> pnpm db:verify`。
+- 復元は、必ず別の DB へ戻して確かめてから入れ替える。`createdb <別DB>` → `pg_restore --no-owner -d <別DB> <ファイル>` → `PGDATABASE=<別DB> APP_MODE=production pnpm db:verify`（本番のデータはエージェント未登録でも正常。`APP_MODE` を付けないとデモの基準で「no agents seeded」と出る）。
 - この PC には PostgreSQL のクライアントが複数の版ある。取得はサービスで `PGCLUSTER=16/main`（本番DBの版）に固定している。復元も同じく `PGCLUSTER=16/main` を付けて実行する（取得より古い版の `pg_restore` では読めない）。
 - 止め方: `systemctl --user disable --now agenthub-backup.timer`。
 - バックアップが成功すると、続けて PC の外へ複製する（次節）。
