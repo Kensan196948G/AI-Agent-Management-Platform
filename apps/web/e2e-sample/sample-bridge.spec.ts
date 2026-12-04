@@ -390,3 +390,39 @@ test('S10 改ざんチェックはDBの監査ログも検証する', async ({ pa
     .toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('自動解説デモは表示せず、全メニューを開いてもエラーにならない', async ({ page }) => {
+  const errors = await openApp(page);
+  await expect(page.locator('[data-tour-open]:visible')).toHaveCount(0);
+  for (const route of ['dash', 'catalog', 'lab', 'flow', 'lend', 'policy', 'monitor', 'audit', 'kill', 'scan', 'assets']) {
+    await page.evaluate((r) => {
+      location.hash = '#/' + r;
+    }, route);
+    await page.waitForTimeout(400);
+    expect(((await page.locator('#view').innerText()) || '').length, route).toBeGreaterThan(80);
+  }
+  // 緊急停止は、DBに存在するエージェントが選ばれている。
+  await page.evaluate(() => {
+    location.hash = '#/kill';
+  });
+  const selected = await page.evaluate(() => {
+    const S = (window as unknown as { __S: { ui: { killSel: string }; agents: Array<{ id: string }> } }).__S;
+    return S.agents.some((agent) => agent.id === S.ui.killSel);
+  });
+  expect(selected).toBe(true);
+  // 検証やシミュレーションの途中で別の画面へ移っても例外にならない。
+  await page.evaluate(() => {
+    location.hash = '#/audit';
+  });
+  await page.locator('[data-act="verify"]').click();
+  await page.evaluate(() => {
+    location.hash = '#/policy';
+  });
+  await page.locator('[data-act="ruleSw"]').first().click();
+  await page.locator('[data-act="simulate"]').click();
+  await page.evaluate(() => {
+    location.hash = '#/dash';
+  });
+  await page.waitForTimeout(3500);
+  expect(errors).toEqual([]);
+});

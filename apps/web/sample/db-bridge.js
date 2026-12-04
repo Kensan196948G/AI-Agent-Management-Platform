@@ -133,11 +133,59 @@
       S.seqR = resumes.reduce(function (next, item) {
         return Math.max(next, Number(String(item.id).replace(/\D/g, '')) + 1);
       }, 2000);
+      alignScreenState();
       window.__DB = { source: data.source, generatedAt: data.generatedAt };
       // サンプル内部のrenderは非公開のため、hashchangeで再描画させる
       window.dispatchEvent(new HashChangeEvent('hashchange'));
       console.info('[db-bridge] applied', data.agents.length, 'agents /', data.requests.length, 'requests');
     });
+  }
+
+  function agentExists(id) {
+    return S.agents.some(function (agent) {
+      return agent.id === id;
+    });
+  }
+
+  /** デモデータを前提にした画面の状態を、DBに存在するエージェントに合わせる。 */
+  function alignScreenState() {
+    // 緊急停止の選択がDBに無いエージェント（既定のSEC-03など）だと、操作欄が空になる。
+    if (!agentExists(S.ui.killSel)) {
+      var first = S.agents.filter(function (agent) {
+        return agent.status === '稼働中';
+      })[0] || S.agents[0];
+      S.ui.killSel = first ? first.id : null;
+    }
+    // 実行監視の記録から、DBに無いエージェント（デモデータ）の分を除く。
+    if (Array.isArray(S.events)) {
+      S.events = S.events.filter(function (event) {
+        return agentExists(event.agent);
+      });
+    }
+    if (S.ui.monAgent && !agentExists(S.ui.monAgent)) S.ui.monAgent = '';
+  }
+
+  /**
+   * サンプル本体のタイマーは、画面を離れた後も #vres / #simbar を書き換える。
+   * 要素が無いと例外で処理が中断するため、画面外に予備の要素を置く（画面上の要素が優先される）。
+   */
+  function installFallbackTargets() {
+    if (document.getElementById('db-bridge-fallback')) return;
+    var holder = document.createElement('div');
+    holder.id = 'db-bridge-fallback';
+    holder.hidden = true;
+    holder.setAttribute('aria-hidden', 'true');
+    holder.innerHTML = '<div id="vres"></div><div id="simbar"></div><span id="ktimer"></span><div id="trace"></div>';
+    document.body.appendChild(holder);
+  }
+
+  /** 自動解説デモ（音声・字幕）は使わないため、起動ボタンを表示しない。 */
+  function hideAutoTour() {
+    if (document.getElementById('db-bridge-style')) return;
+    var style = document.createElement('style');
+    style.id = 'db-bridge-style';
+    style.textContent = '[data-tour-open]{display:none!important}';
+    document.head.appendChild(style);
   }
 
   /** サンプル側の検証ロジック（SHA(JSON.stringify([seq,at,actor,action,target,detail,prev]))）に合わせて鎖を作り直す。 */
@@ -289,6 +337,8 @@
 
   /* ---------- データ参照 ---------- */
   function boot() {
+    hideAutoTour();
+    installFallbackTargets();
     run(function () {
       return loadMasters().then(refresh);
     });
@@ -524,6 +574,16 @@
     return result;
   };
 
+  var originalSimAnom = ACT.simAnom;
+  if (typeof originalSimAnom === 'function') {
+    ACT.simAnom = function () {
+      var result = originalSimAnom.apply(this, arguments);
+      alignScreenState();
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      return result;
+    };
+  }
+
   /* ---------- 取り下げ（APIなし） ---------- */
   var originalWithdraw = ACT.withdraw;
   ACT.withdraw = function () {
@@ -545,7 +605,8 @@
     // 画面の検証は受け取った一覧が対象。DBに保存された鎖はAPIで確認する。
     run(function () {
       if (!AUDIT_ROLE[S.role]) {
-        toastError('DB全体の改ざん検証は基盤管理者・監査担当・セキュリティ担当のみです');
+        // 権限外のロールは、受け取った直近の記録だけを画面内で検証する。
+        console.info('[db-bridge] DB全体の検証は基盤管理者・監査担当・セキュリティ担当のみ');
         return null;
       }
       return api('/api/audit-logs/verify').then(function (data) {
