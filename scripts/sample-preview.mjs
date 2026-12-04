@@ -10,7 +10,7 @@
  */
 import http from 'node:http';
 import fs from 'node:fs';
-import { BRIDGE_FILE, SAMPLE_FILE, injectBridge, readRawSample } from './sample-inject.mjs';
+import { BRIDGE_FILE, FAVICON_FILE, SAMPLE_FILE, injectBridge, readRawSample } from './sample-inject.mjs';
 
 const API_HOST = process.env.API_HOST ?? '127.0.0.1';
 const API_PORT = Number(process.env.API_PORT ?? 19750);
@@ -91,6 +91,12 @@ const server = http.createServer((request, response) => {
       'cache-control': 'no-store',
     });
     fs.createReadStream(BRIDGE_FILE).pipe(response);
+    return;
+  }
+
+  if (url === '/favicon.svg') {
+    response.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=3600' });
+    fs.createReadStream(FAVICON_FILE).pipe(response);
     return;
   }
 
