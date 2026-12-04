@@ -1,0 +1,20 @@
+# Agent Hub 本番Tunnel（Workers VPC → 127.0.0.1:19850）。PC 起動時と停止時に自動で起動する。
+# 置き場所: ~/.config/systemd/user/（手順は docs/deployment.md の「本番の起動と自動起動」）
+# 設定と認証情報は ~/.config/agenthub/tunnel.yml・tunnel.json（600）。このファイルには書かない。
+[Unit]
+Description=Agent Hub production tunnel (agenthub-prod)
+# ネットワークが戻るまで再試行を続ける
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/cloudflared --config %h/.config/agenthub/tunnel.yml tunnel run
+Restart=always
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+StandardOutput=append:%h/.local/state/agenthub/prod-tunnel.log
+StandardError=inherit
+
+[Install]
+WantedBy=default.target
