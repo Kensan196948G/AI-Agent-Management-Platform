@@ -14,6 +14,7 @@ import { registerDashboardRoutes } from './routes/dashboard';
 import { registerAuditRoutes } from './routes/audit';
 import { registerMasterRoutes } from './routes/masters';
 import { registerHealthRoutes } from './routes/health';
+import { registerSampleRoutes } from './routes/sample';
 
 function isAllowedOrigin(origin: string): boolean {
   if (config.corsOrigins.includes(origin)) return true;
@@ -140,6 +141,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await registerRequestRoutes(app, deps);
   await registerDashboardRoutes(app, deps);
   await registerAuditRoutes(app, deps);
+  await registerSampleRoutes(app, deps);
 
   return app;
 }

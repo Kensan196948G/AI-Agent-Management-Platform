@@ -3,20 +3,23 @@
 AIエージェントの「作る・配る・縛る・見張る・止める」を1か所で管理する、個人利用向けのMVPです。
 企画構想案 V1.3 の Phase 1（台帳・カタログ・工房・審査フロー・受払）を、PCブラウザ向けのWebUIとローカルPostgreSQLで実装しています。
 
-- **主WebUI（添付サンプルを100%そのまま配信）**: https://agenthub-mvp.mirai-dx-platform.com
-  - 添付の `AI Agent Management Platform オフラインサンプル V1.2.html` を改変せず配信（SHA-256一致）。11画面・ロール切替・ダミーデータがそのまま動作します。
-  - Cloudflare Pages（`agenthub-mvp.pages.dev`）にも同じサンプルを配備済み。
+- **主WebUI（添付サンプル + 実DBブリッジ）**: https://agenthub-mvp.mirai-dx-platform.com
+  - 添付の `AI Agent Management Platform オフラインサンプル V1.2.html` の11画面・操作・デザインをそのまま使用。
+  - データは **ローカルPostgreSQL（Agent Hub API）** に接続: エージェント台帳・審査・利用申請・貸出・監査ログ・通知。
+  - 原本HTMLは `/raw` で配信（SHA-256一致）。`/` は配信時に `db-bridge.js` を注入します。
+  - 権限/ポリシー・実行監視・脆弱性調査・資産台帳・実行統計はサンプルのデモデータのまま。
 - **実DB版コンソール（作成→審査→公開、申請→鍵、停止→再開）**: https://agenthub-console.mirai-dx-platform.com
   - Cloudflare Tunnel → Vite preview → Fastify API → ローカルPostgreSQL。架空Seedのみ。
 - データはすべて架空のSeedです。実データ・個人情報は含みません。
 
 ## 今すぐ試す
 
-### 主WebUI（サンプル100%）
+### 主WebUI（サンプル + DB）
 1. https://agenthub-mvp.mirai-dx-platform.com を開く
 2. ウェルカムモーダルで「自分で操作する」を選ぶ
-3. 左メニューから11画面（ダッシュボード/カタログ/工房/審査/受払/権利・ポリシー/実行監視/監査ログ/緊急停止/脆弱性調査/資産台帳）を切り替える
-4. 右上のロール切替で6ロールの表示差を確認する（すべてダミーデータ）
+3. ダッシュボード/カタログ/工房/審査/受払/監査ログ/緊急停止は**DBのデータ**で表示される
+4. 右上のロール切替で6ロールを切り替え、S04の承認・S05の申請承認・S09の停止を操作するとDBが更新される
+5. 権限/ポリシー・実行監視・脆弱性調査・資産台帳はサンプルのデモデータ（ダミー）
 
 ### 実DB版コンソール（実データの流れ）
 1. https://agenthub-console.mirai-dx-platform.com/login を開く
@@ -116,7 +119,8 @@ pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
 - サンドボックステストは提出内容のルール判定であり、LLMの実行結果ではありません。
 - MCPゲートウェイ・実行基盤・脆弱性調査・外部通知は未実装です（`docs/backlog.md`）。
 - 本番環境の変更は行いません。Previewは架空データ専用です。
-- 主WebUI（サンプル）はダミーデータのみで、実DBとは接続していません。実データの操作はコンソール版で行います。
+- 主WebUIはサンプルのUIにDBブリッジを注入しています。ポリシー・実行監視・脆弱性調査・資産台帳・実行統計はデモデータのままです。
+- 公開URLのサンプルはデモPINで自動ログインするため、閲覧者がデモDBを操作できます。実データは置かず、外部公開時はCloudflare Accessを設定してください。
 - GitHub Actions はローカルポリシー（`.github/workflows` の書込禁止）により未設定です。
 - OpenDesign は `http://127.0.0.1:5173` で起動できます（`docs/deployment.md`）。公開TunnelはAPIが無認証のため停止しています。
 

@@ -78,3 +78,10 @@
 - OpenDesign v0.21.1 を本ホストで起動した（web `http://127.0.0.1:5173`、daemon `127.0.0.1:40751`）。
 - 公開Tunnel `ai-design.mirai-dx-platform.com` は**APIが無認証で公開されるため停止した**。外部公開する場合は Cloudflare Access の設定が必要。
 - 本MVPの設計は添付サンプルを基準に確定済み。OpenDesignで追加の設計を行う場合は、変更点を提示して再承認を得る。
+
+
+## 追記（DBブリッジ）
+
+- 主WebUIはサンプル原本（`/raw`でハッシュ一致）に `db-bridge.js` を配信時注入し、コアデータ（台帳・審査・受払・監査）をDBへ接続した。
+- 画面・操作・デザインはサンプルのまま。DBスキーマのない画面（ポリシー/実行監視/脆弱性調査/資産台帳）はデモデータのまま。
+- 検証: `docs/verification/2026-12-04-sample-db-bridge.md`。
