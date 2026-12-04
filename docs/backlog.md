@@ -5,7 +5,7 @@ MVPでは実装しないが、正式版へ進む場合に必要な項目。
 ## P1: セキュリティ・統制
 
 1. **実IdP連携**: Microsoft Entra ID（Agent ID）でのSSO、ロールの同期。デモPINを廃止する。
-2. **Previewのアクセス制限**: Cloudflare Access（許可リスト）を追加し、公開URLを関係者限定にする。
+2. **Previewのアクセス制限**: Tunnelの3ホストはCloudflare Accessで保護済み。残り: `*.pages.dev` の扱い、オリジン側でのAccess JWT検証、自動確認用のService Token。
 3. **MCPゲートウェイ / OPA**: 実行時の許可・拒否・人への確認を実装し、Fail Closedにする。
 4. **鍵の短命化と自動失効**: 貸出鍵のTTL短縮、利用回数上限、失効の自動化。
 5. **監査ログの外部保管**: 追記専用ストレージ、保管期間、ISO 27001/J-SOX向けエクスポート。

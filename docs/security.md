@@ -11,8 +11,9 @@
 | セッション | `sessions`（トークンはSHA-256） | Cookie（HttpOnly / SameSite=Lax） |
 | 貸出鍵 | `leases`（SHA-256と先頭12文字のみ） | 平文は発行レスポンスの一度だけ |
 | 監査ログ | `audit_logs`（ハッシュ鎖） | 管理者・監査・セキュリティのみ |
-| API | Cloudflare Tunnel `agenthub-api-mvp` | 公開URL（実データなし） |
-| Web | Cloudflare Pages / Tunnel | 公開URL（実データなし） |
+| API | Cloudflare Tunnel `agenthub-api-mvp` | Cloudflare Accessの許可リストのみ（実データなし） |
+| Web（Tunnel） | Cloudflare Tunnel `agenthub-mvp` / `agenthub-console` | Cloudflare Accessの許可リストのみ |
+| Web（Pages） | `agenthub-mvp.pages.dev` | 公開URL（原本サンプル、実データなし） |
 | Tunnel資格情報・DB接続情報 | `~/.cloudflared`、環境変数 | リポジトリ外 |
 
 実データ・個人情報・秘密情報は投入していない。利用者は架空（PINはデモ値）。
@@ -43,7 +44,8 @@
 | リスク | 影響 | 対応 |
 | --- | --- | --- |
 | デモ認証（PIN 4桁・共通値） | なりすまし可能。ただし架空データのみ | 本番前にEntra IDへ置換（Backlog P1） |
-| Previewが公開URL | 誰でもデモ操作できる | Cloudflare Accessの追加を承認後に実施（P1） |
+| （解消済み）Previewが公開URL | Tunnelの3ホストは誰でもデモ操作できた | Cloudflare Accessアプリ `agenthub-preview` を追加（2026-12-04、承認済み） |
+| Pagesは保護対象外 | 原本サンプルが閲覧できる。過去の配備のFunctionsはAPIホストへ中継するが、APIホスト側のAccessで止まる想定（本ホストからは未確認） | 不要になった配備の削除を検討 |
 | 実行基盤・MCPゲートウェイ未実装 | 実際のエージェント操作は統制されない | MVPの範囲外。設計のみ（P1） |
 | サンドボックステストがルール判定 | LLMの危険挙動を検出しない | UI/APIに明記。実LLM評価は将来 |
 | （解消済み）依存の脆弱性 | zod 3.24のhigh（GHSA-mrhx-c7xc-m3w5） | zod 4.6.7へ更新 |

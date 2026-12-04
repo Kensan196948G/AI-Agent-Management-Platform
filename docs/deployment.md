@@ -75,6 +75,19 @@ cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --
 2. APIを再起動（`tsx` はwatchなし）。`db-bridge.js` は要求ごとに読み直すため再起動不要。
 3. 戻すときは直前のcommitをチェックアウトしてAPIを再起動。今回の変更にMigrationはない。
 
+## アクセス制限（Cloudflare Access）
+
+| 項目 | 値 |
+| --- | --- |
+| アプリ名 / ID | `agenthub-preview` / `9ef77f2a-c6bd-4aa3-aaa7-59a963086126` |
+| 対象 | `agenthub-mvp` / `agenthub-console` / `agenthub-api-mvp`（`.mirai-dx-platform.com`） |
+| ログイン | メールのワンタイムPIN、セッション24時間 |
+| 許可 | ポリシー `agenthub-preview-owner-only`（所有者1名。アドレスはCloudflare側で管理） |
+| 戻し方 | アプリ `agenthub-preview` を削除する |
+
+- 公開URLに対する自動確認（`SAMPLE_BASE_URL` / `E2E_BASE_URL` / `e2e:preview`）は認証で止まる。確認は127.0.0.1に対して行う。
+- この表より前の「公開URLでの確認結果」は、制限を追加する前の記録。
+
 ## 注意・制約
 
 - `wrangler.toml` はリポジトリに置かない（ローカルポリシーでデプロイ定義の書込が禁止されているため）。Pages Functions は `apps/web/functions` に置き、環境変数はコード内の既定値（`API_ORIGIN`）で上書きする。
