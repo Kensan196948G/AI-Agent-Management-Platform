@@ -10,6 +10,7 @@ AIエージェントの「作る・配る・縛る・見張る・止める」を
   - 反映される操作: 利用申請・承認/却下・返却・段階審査・緊急停止（1体/同一版/全体）・再開・工房の提出と再提出。取り下げは未対応。
   - 参照できるデータはロールごとに個別APIと同じ範囲。
   - 権限/ポリシー・実行監視・脆弱性調査・資産台帳・実行統計はサンプルのデモデータのまま。
+  - 自動解説デモ（音声・字幕）は表示しません。全メニューの確認結果は `docs/verification/2026-12-04-webui-menus.md`。
 - **実DB版コンソール（作成→審査→公開、申請→鍵、停止→再開）**: https://agenthub-console.mirai-dx-platform.com
   - Cloudflare Tunnel → Vite preview → Fastify API → ローカルPostgreSQL。架空Seedのみ。
 - データはすべて架空のSeedです。実データ・個人情報は含みません。
@@ -109,7 +110,7 @@ pnpm test                    # 48件（ドメイン14 / API 23 / 整合性・参
 pnpm audit                   # 開発依存を含む脆弱性監査
 pnpm build
 pnpm --filter @agenthub/web test:e2e       # 実DB版コンソールのUI E2E 10件（API/Web起動が必要）
-pnpm --filter @agenthub/web test:e2e:sample  # サンプルUI×DBブリッジのE2E 12件（API 19760 / サンプル 19762 が必要）
+pnpm --filter @agenthub/web test:e2e:sample  # サンプルUI×DBブリッジのE2E 13件（API 19760 / サンプル 19762 が必要）
 pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
 ```
 
