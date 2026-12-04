@@ -4,14 +4,15 @@
 
 ```text
 ブラウザ
-  │ https://agenthub-mvp.mirai-dx-platform.com     ← 検証に使用したPreview
-  │   Cloudflare Tunnel（agenthub-mvp）
-  │     ├ /            → 127.0.0.1:19751 Vite preview（SPA。 /api を 19750 へプロキシ）
-  │     └ /api/*       → 127.0.0.1:19750 Fastify API
-  │                         → ローカル PostgreSQL（agenthub_mvp）
+  │ https://agenthub-mvp.mirai-dx-platform.com      ← 主WebUI: 添付サンプルV1.2を100%そのまま配信
+  │   Cloudflare Tunnel（agenthub-mvp）→ 127.0.0.1:19752（静的サーバ）
+  │
+  │ https://agenthub-console.mirai-dx-platform.com  ← 実DB版コンソール
+  │   Cloudflare Tunnel（agenthub-mvp）→ 127.0.0.1:19751 Vite preview
+  │     └ /api/* → 127.0.0.1:19750 Fastify API → ローカル PostgreSQL（agenthub_mvp）
   │
   │ https://agenthub-api-mvp.mirai-dx-platform.com  ← API単体の疎通確認用
-  │ https://agenthub-mvp.pages.dev                   ← Pages配備（本ホストからは到達不可）
+  │ https://agenthub-mvp.pages.dev                   ← Pages: サンプルを配信（本ホストからは到達不可）
 ```
 
 - Preview は架空データ専用。本番DB・実データには接続しない。
@@ -24,21 +25,23 @@
 | --- | --- |
 | Cloudflare アカウント | `4f1e888469df7e0b896bb4e211b12633` |
 | Tunnel 名 / ID | `agenthub-mvp` / `8c8c31f6-8fd1-441e-9b35-5f6ef24393e7` |
-| Web ホスト名 | `agenthub-mvp.mirai-dx-platform.com`（→ 127.0.0.1:19751） |
+| 主WebUI ホスト名 | `agenthub-mvp.mirai-dx-platform.com`（→ 127.0.0.1:19752、サンプル） |
+| コンソール ホスト名 | `agenthub-console.mirai-dx-platform.com`（→ 127.0.0.1:19751） |
 | API ホスト名 | `agenthub-api-mvp.mirai-dx-platform.com`（→ 127.0.0.1:19750） |
 | Tunnel 設定 | `/home/kensan/.cloudflared/agenthub-mvp-config.yml`（600） |
 | Pages プロジェクト | `agenthub-mvp` |
-| Pages 配備 | Deployment `aa6f0a0e`（Functionsバンドル済み。初回は `aa0220c0`） |
+| Pages 配備 | Deployment `4c07ab03`（サンプルをそのまま配信） |
 | DB | `agenthub_mvp`（ローカル、架空Seed） |
 
 ## 確認結果（2026-12-04）
 
 | 確認 | 結果 |
 | --- | --- |
-| `GET https://agenthub-mvp.mirai-dx-platform.com/` | 200（SPAのHTML） |
-| `GET https://agenthub-mvp.mirai-dx-platform.com/api/health` | 200 `{status:ok, db:ok}` |
-| アセット ` /assets/index-*.js` | 200 |
-| UI E2E（Preview） | **10/10 PASS**（`docs/verification/2026-12-04-ui-e2e.md`） |
+| `GET https://agenthub-mvp.mirai-dx-platform.com/` | 200。応答本文のSHA-256が添付と一致（`docs/verification/2026-12-04-sample-verbatim.md`） |
+| サンプル11画面の遷移 | すべて表示（`#/dash`〜`#/assets`） |
+| `GET https://agenthub-console.mirai-dx-platform.com/` | 200 |
+| `GET .../api/health` | 200 `{status:ok, db:ok}` |
+| UI E2E（コンソール） | **10/10 PASS**（`docs/verification/2026-12-04-ui-e2e.md`） |
 | API E2E（Tunnel） | **19/19 PASS**（`docs/verification/2026-12-04-preview-api-e2e.md`） |
 | 確認後のDB | 再Seed済み（agents 7 / requests 3 / leases 2 / audit 46） |
 
@@ -48,14 +51,17 @@
 # 1) API（PostgreSQLは起動済みのこと）
 cd apps/api && LOGIN_RATE_LIMIT_MAX=200 npx tsx src/index.ts     # 127.0.0.1:19750
 
-# 2) Web（ビルド済みのdistを配信。 /api をAPIへプロキシ）
+# 2) 主WebUI: サンプルを100%配信
+node scripts/sample-preview.mjs                                   # 127.0.0.1:19752
+
+# 3) コンソール（実DB版。ビルド済みのdistを配信。 /api をAPIへプロキシ）
 cd apps/web && npx vite preview --port 19751 --host 127.0.0.1
 
-# 3) Tunnel（WebとAPIの両ホストを配信）
+# 4) Tunnel（サンプル・コンソール・APIの3ホストを配信）
 cloudflared --config /home/kensan/.cloudflared/agenthub-mvp-config.yml tunnel run agenthub-mvp
 
-# 4) Pagesへ再配備する場合
-cd apps/web && npx wrangler pages deploy dist --project-name=agenthub-mvp --branch=preview --commit-dirty=true
+# 5) Pagesへ再配備する場合（サンプルを配信）
+cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --branch=preview --commit-dirty=true
 ```
 
 ## 注意・制約

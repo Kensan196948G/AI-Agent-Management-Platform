@@ -2,7 +2,9 @@
 
 最終更新: 2026-12-04
 対象: `AI Agent Management Platform オフラインサンプル V1.2.html`（266,166 bytes / SHA-256 `54ebf753…313ed2`）
-実装: `apps/web`（設計案 `docs/ui-design.md` は 2026-12-04 承認）
+実装: 主WebUIは添付ファイルを**改変せず100%配信**（`apps/web/sample/index.html`）。実DB版コンソールは `apps/web`（設計案 `docs/ui-design.md` は 2026-12-04 承認）。
+
+> 2026-12-04 追記: ユーザー指示「添付ファイルのWebUI内容に100%あわせる」に基づき、主WebUIはサンプル本体のverbatim配信に切り替えた。本書の画面対応表は、実DB版コンソールの実装範囲を示す。サンプル配信の検証は `docs/verification/2026-12-04-sample-verbatim.md`。
 
 ## 1. 参照ファイルの同一性
 

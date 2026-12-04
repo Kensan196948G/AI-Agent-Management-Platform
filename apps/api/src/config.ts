@@ -20,7 +20,7 @@ export const config = {
   sessionTtlHours: Number(process.env.SESSION_TTL_HOURS ?? 12),
   loginRateLimitMax: Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10),
   cookieSecure: process.env.COOKIE_SECURE === '1',
-  corsOrigins: (process.env.CORS_ORIGINS ?? 'http://127.0.0.1:19751,http://localhost:19751,http://127.0.0.1:4173,http://localhost:4173,https://agenthub-mvp.mirai-dx-platform.com')
+  corsOrigins: (process.env.CORS_ORIGINS ?? 'http://127.0.0.1:19751,http://localhost:19751,http://127.0.0.1:4173,http://localhost:4173,https://agenthub-mvp.mirai-dx-platform.com,https://agenthub-console.mirai-dx-platform.com')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),

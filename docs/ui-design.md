@@ -3,6 +3,8 @@
 最終更新: 2026-12-04
 状態: **承認済み（2026-12-04、選択肢1）**。実装と検証結果は `docs/verification/2026-12-04-ui-e2e.md`。
 
+> 2026-12-04 追記: 主WebUIは添付サンプルV1.2のverbatim配信に切り替えた。本書は実DB版コンソール（`https://agenthub-console.mirai-dx-platform.com`）の設計を指す。
+
 ## 1. 設計の基準とOpenDesignの状況
 
 - 参照する既存デザイン: `AI Agent Management Platform オフラインサンプル V1.2.html`（本プロジェクトの構想資料。サイドバー＋トップバー、配色、カード、審査フロー、ロール切替の操作感を踏襲する）。
