@@ -185,7 +185,7 @@ PC の外からの復元: R2 から `.dump.age` を取得 → `age -d -i <秘密
 ### 稼働確認（5分ごと）と停止中の案内
 
 - `agenthub-healthcheck.timer`（起動3分後から5分ごと）で `scripts/ops/healthcheck.sh` を実行する。確かめるのは、本番API の health（production・DB 接続）、API と Tunnel のサービス、バックアップと PC 外への複製が26時間以内にあること。
-- API のサービスが再起動の上限で止まっていたら、1回だけ起こし直す。
+- API のサービスが再起動の上限で止まっていたら、停止1回につき1度だけ起こし直す（待たずに投げ、結果は次回の確認で見る。復旧すると印を消す）。DB が使えないときは「DB に接続できない」と記録する。
 - 結果は `~/.local/state/agenthub/healthcheck.json`。API の停止と復旧の切り替わりは `availability.log` に時刻付きで残る。問題があるとサービスが失敗になり、`systemctl --user status agenthub-healthcheck` で見える。
 - API に届かないとき、Worker は `503`（`code: UPSTREAM`）を返し、主WebUI の上部に「現在、サーバーが停止しています。復旧すると自動で再開します」と表示する。復旧すると表示は消える。
 - PC の電源・ネットワークが止まっている間は、この稼働確認も止まる（PC の外からの監視・通知はない）。

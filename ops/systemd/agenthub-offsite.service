@@ -18,5 +18,6 @@ Environment=WRANGLER_SEND_METRICS=false
 ExecStart=/usr/bin/env bash %h/Projects/Business-Project/AgentHub-prod/scripts/ops/offsite-backup.sh
 TimeoutStartSec=300
 UMask=0077
+PrivateTmp=yes
 NoNewPrivileges=yes
 Nice=10

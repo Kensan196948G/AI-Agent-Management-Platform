@@ -26,13 +26,16 @@ mkdir -p "$STATE_DIR"
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 problems=()
 
-# 1. サービス（上限で止まった API は1回だけ起こし直す）
+# 1. サービス。再起動の上限で止まった API は、停止1回につき1度だけ起こし直す
+#    （印は復旧したときに消す。起こし直しは待たずに投げ、結果は次回の確認で見る）
+RESTART_MARK="$STATE_DIR/restart-attempted"
 for unit in $UNITS; do
   state="$(systemctl --user is-active "$unit" 2>/dev/null || true)"
   if [[ "$state" != active ]]; then
-    if [[ "$state" == failed && "$unit" == agenthub-prod-api ]]; then
+    if [[ "$state" == failed && "$unit" == agenthub-prod-api && ! -e "$RESTART_MARK" ]]; then
       systemctl --user reset-failed "$unit" 2>/dev/null || true
-      systemctl --user start "$unit" 2>/dev/null || true
+      systemctl --user start --no-block "$unit" 2>/dev/null || true
+      : >"$RESTART_MARK"
       echo "$now restart-attempt $unit (was failed)" >>"$AVAIL_LOG"
     fi
     problems+=("service $unit is $state")
@@ -40,7 +43,8 @@ for unit in $UNITS; do
 done
 
 # 2. API の health（production で DB に接続できていること）
-body="$(curl -fsS --max-time 10 "$URL" 2>/dev/null || true)"
+# DB 停止時の health は 503 + JSON を返すため、応答コードではなく本文で判定する（届かないときだけ unreachable）
+body="$(curl -sS --max-time 10 "$URL" 2>/dev/null || true)"
 if [[ -z "$body" ]]; then
   problems+=("api health unreachable")
 else
@@ -64,6 +68,7 @@ for p in "${problems[@]}"; do
 done
 prev_down=0
 [[ -s "$STATE" ]] && grep -q '"apiDown":true' "$STATE" && prev_down=1
+((down)) || rm -f -- "$RESTART_MARK"
 if ((down != prev_down)); then
   if ((down)); then echo "$now DOWN api unreachable or unhealthy" >>"$AVAIL_LOG"; else echo "$now UP api healthy" >>"$AVAIL_LOG"; fi
 fi

@@ -57,9 +57,8 @@ enc="$work/$name"
 
 age -R "$RECIPIENT_FILE" -o "$enc" "$src"
 if [[ -n "$IDENTITY_FILE" ]]; then
-  age -d -i "$IDENTITY_FILE" -o "$work/check.dump" "$enc"
-  [[ "$(sha256sum "$work/check.dump" | cut -d' ' -f1)" == "$src_sha" ]] || fail "decrypted copy does not match the source"
-  rm -f -- "$work/check.dump"
+  # 平文をファイルに書かずに照合する
+  [[ "$(age -d -i "$IDENTITY_FILE" "$enc" | sha256sum | cut -d' ' -f1)" == "$src_sha" ]] || fail "decrypted copy does not match the source"
 fi
 enc_sha="$(sha256sum "$enc" | cut -d' ' -f1)"
 
@@ -77,5 +76,6 @@ fi
 
 mkdir -p "$(dirname "$STATE")"
 printf '{"sentAt":"%s","object":"%s","sourceSha256":"%s","encryptedSha256":"%s","bytes":%s}\n' \
-  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$where" "$src_sha" "$enc_sha" "$(stat -c %s "$enc")" >"$STATE"
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$where" "$src_sha" "$enc_sha" "$(stat -c %s "$enc")" >"$STATE.tmp"
+mv -- "$STATE.tmp" "$STATE"
 echo "offsite ok: $where ($(stat -c %s "$enc") bytes)"

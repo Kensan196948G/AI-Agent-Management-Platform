@@ -8,9 +8,12 @@ const OUTAGE_MESSAGE = '現在、サーバーが停止しています。復旧�
 /** 停止中に、復旧したかを確かめる間隔。 */
 const OUTAGE_RETRY_MS = 30_000;
 
-/** API に届かなかった（Worker の UPSTREAM 応答、中継のエラー、通信の失敗）か。 */
+/**
+ * API が使えない状態（Worker の UPSTREAM 応答、中継のエラー、DB 停止などのサーバー側の 5xx、通信の失敗）か。
+ * 主WebUI（db-bridge.js）と同じく、5xx は停止として扱い、復旧を待って自動で再開する。
+ */
 function isOutage(err: unknown): boolean {
-  if (err instanceof ApiError) return err.code === 'UPSTREAM' || [502, 503, 504, 530].includes(err.status);
+  if (err instanceof ApiError) return err.code === 'UPSTREAM' || err.status >= 500;
   // ApiError 以外は fetch 自体の失敗（ネットワーク断・接続拒否）。
   return true;
 }
