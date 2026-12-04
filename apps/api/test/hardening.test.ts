@@ -58,6 +58,14 @@ async function bootstrap(cookie: string): Promise<Bootstrap> {
 describe('サンプルUI向けまとめ取得の参照範囲', () => {
   it('一覧APIと同じく、他人の下書き・申請・貸出と全監査ログを返さない', async () => {
     const { id, cookieByRole } = await createPublishedAgent(ctx.app);
+    // 差し戻し状態は作成者・管理者・監査担当だけが参照できる。
+    const other = await call(cookieByRole.developer, 'POST', '/api/agents', { ...validAgent, name: '差し戻された申請' });
+    const otherId = (other.json() as { id: string }).id;
+    await call(cookieByRole.developer, 'POST', `/api/agents/${otherId}/submit`);
+    await call(cookieByRole.security, 'POST', `/api/agents/${otherId}/reviews/security/decision`, {
+      decision: 'rejected',
+      comment: '権限を見直してください',
+    });
     await call(cookieByRole.developer, 'POST', '/api/agents', { ...validAgent, name: '未提出の下書き' });
     const user = await login(ctx.app, 'user');
     const requestId = await requestUse(user, id);
@@ -65,17 +73,18 @@ describe('サンプルUI向けまとめ取得の参照範囲', () => {
     for (let index = 0; index < 10; index += 1) await login(ctx.app, 'auditor');
 
     const asAdmin = await bootstrap(cookieByRole.admin);
-    expect(asAdmin.agents.map((agent) => agent.name)).toContain('未提出の下書き');
+    expect(asAdmin.agents.map((agent) => agent.name)).toContain('差し戻された申請');
+    expect(asAdmin.agents.map((agent) => agent.name)).not.toContain('未提出の下書き');
     expect(asAdmin.audit.length).toBeGreaterThan(12);
     expect(asAdmin.lendings).toHaveLength(1);
 
     const asApproverBeforeOwn = await bootstrap(cookieByRole.approver);
-    expect(asApproverBeforeOwn.agents.map((agent) => agent.name)).not.toContain('未提出の下書き');
+    expect(asApproverBeforeOwn.agents.map((agent) => agent.name)).not.toContain('差し戻された申請');
     expect(asApproverBeforeOwn.audit).toHaveLength(12);
     expect(asApproverBeforeOwn.lendings).toHaveLength(1);
 
     const developer = await bootstrap(cookieByRole.developer);
-    expect(developer.agents.map((agent) => agent.name)).toContain('未提出の下書き');
+    expect(developer.agents.map((agent) => agent.name)).toContain('差し戻された申請');
     expect(developer.requests.filter((r) => r.type === '利用申請')).toHaveLength(0);
     expect(developer.lendings).toHaveLength(0);
     expect(developer.audit).toHaveLength(12);
@@ -162,6 +171,8 @@ describe('サンプル画面の表示と審査の整合', () => {
       ownerName: '"><script>x</script>',
     });
     expect(created.statusCode).toBe(201);
+    const { id } = created.json() as { id: string };
+    expect((await call(developer, 'POST', `/api/agents/${id}/submit`)).statusCode).toBe(200);
     const response = await call(developer, 'GET', '/api/sample/bootstrap');
     expect(response.body).not.toContain('<img');
     expect(response.body).not.toContain('<script');

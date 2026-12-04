@@ -212,6 +212,39 @@
     return { start: fmt(today), end: fmt(end) };
   }
 
+  /** まとめ取得APIがタグ対策で行う置換と同じもの。 */
+  function neutralize(text) {
+    return String(text || '')
+      .replace(/</g, '＜')
+      .replace(/>/g, '＞')
+      .replace(/"/g, '”')
+      .replace(/'/g, '’');
+  }
+
+  /** 表示用の文字がDBへ書き戻らないよう、編集していない行はDBの原文を使う。 */
+  function restoreText(edited, original) {
+    var originals = {};
+    String(original || '')
+      .split('\n')
+      .forEach(function (line) {
+        originals[neutralize(line).trim()] = line.trim();
+      });
+    return String(edited || '')
+      .split('\n')
+      .map(function (line) {
+        var key = line.trim();
+        return Object.prototype.hasOwnProperty.call(originals, key) ? originals[key] : line;
+      })
+      .join('\n');
+  }
+
+  function restoreOriginalText(payload, agent) {
+    ['name', 'purpose', 'department', 'ownerName', 'deputyName', 'instructions', 'prohibitions'].forEach(function (key) {
+      payload[key] = restoreText(payload[key], agent[key]);
+    });
+    return payload;
+  }
+
   function buildAgentPayload(wizard) {
     if (!wizard) return null;
     // 入力の妥当性はAPIが判定する（ここで黙って捨てると、画面だけ成功に見える）。
@@ -539,9 +572,14 @@
     run(function () {
       var save =
         editing && editing._dbId
-          ? api('/api/agents/' + editing._dbId, { method: 'PUT', body: payload }).then(function () {
-              return { id: editing._dbId };
-            })
+          ? api('/api/agents/' + editing._dbId)
+              .then(function (detail) {
+                var body = restoreOriginalText(payload, detail.agent);
+                return api('/api/agents/' + editing._dbId, { method: 'PUT', body: body });
+              })
+              .then(function () {
+                return { id: editing._dbId };
+              })
           : api('/api/agents', { method: 'POST', body: payload });
       return save
         .then(function (saved) {

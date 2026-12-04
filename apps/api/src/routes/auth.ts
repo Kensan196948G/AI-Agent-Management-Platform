@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { config } from '../config';
 import { loginSchema, type SessionUser } from '@agenthub/shared';
 import type { AppDeps } from '../app';
@@ -18,6 +18,15 @@ interface UserRow {
   password_hash: string;
 }
 
+/**
+ * ログイン試行を数える単位。X-Forwarded-For は送信者が自由に付けられるため使わない。
+ * APIは127.0.0.1で待ち受け、公開経路はCloudflareだけなので、Cloudflareが設定する値を使う。
+ */
+function loginRateKey(request: FastifyRequest): string {
+  const edge = request.headers['cf-connecting-ip'];
+  return typeof edge === 'string' && edge ? edge : (request.socket.remoteAddress ?? 'unknown');
+}
+
 export async function registerAuthRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
   // デモ用のログイン候補。PINは含めない（PINは4桁のデモ値で、画面にヒントを表示する）。
   app.get('/api/auth/demo-users', async () => {
@@ -34,7 +43,15 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: AppDeps): P
 
   app.post(
     '/api/auth/login',
-    { config: { rateLimit: { max: config.nodeEnv === 'test' ? 1000 : config.loginRateLimitMax, timeWindow: '1 minute' } } },
+    {
+      config: {
+        rateLimit: {
+          max: config.nodeEnv === 'test' ? 1000 : config.loginRateLimitMax,
+          timeWindow: '1 minute',
+          keyGenerator: loginRateKey,
+        },
+      },
+    },
     async (request, reply) => {
       const body = loginSchema.parse(request.body);
       // 期限切れセッションを掃除してから認証する。
