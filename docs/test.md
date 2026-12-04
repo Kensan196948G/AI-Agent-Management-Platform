@@ -24,6 +24,7 @@
 | Tunnel疎通 | `GET https://agenthub-api-mvp.mirai-dx-platform.com/api/health` | 200 `{status:ok, db:ok}` |
 | Pages配備 | `wrangler pages deploy` | 成功（Deployment `aa0220c0`、Functionsバンドル済み） |
 | Pages Function疎通 | `GET /api/health`（Pages経由） | **未検証**（本ホストの外向きポリシーで `*.pages.dev` へ到達できない） |
+| Preview API E2E | `pnpm --filter @agenthub/api e2e:preview` | **19/19 PASS**（Cloudflare Tunnel→API→PostgreSQL、`docs/verification/2026-12-04-preview-api-e2e.md`） |
 
 ## テストの内訳（32件）
 

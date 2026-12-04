@@ -43,6 +43,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   await app.register(rateLimit, { global: false });
 
+  // Cloudflare Tunnel は本文なしPOSTに application/octet-stream を付与する。
+  // 空ボディだけ受け付け、中身がある場合は明示的に拒否する。
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => {
+    const buffer = body as Buffer;
+    if (buffer.length === 0) {
+      done(null, {});
+      return;
+    }
+    done(new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'このContent-Typeでは本文を受け付けません'), undefined);
+  });
+
   // 認証: セッションCookieを検証して request.user を埋める。
   app.addHook('onRequest', async (request) => {
     if (PUBLIC_PATHS.some((path) => request.url.startsWith(path))) return;
@@ -74,12 +85,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         },
       });
     }
-    if ((error as { statusCode?: number }).statusCode === 429) {
+    const message = error instanceof Error ? error.message : String(error);
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    if (statusCode === 429) {
       return reply.code(429).send({
         error: { code: 'RATE_LIMITED', message: '試行回数が多すぎます。しばらく待ってから再試行してください' },
       });
     }
-    const message = error instanceof Error ? error.message : String(error);
+    if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) {
+      // Fastify のボディ解析エラー等は 4xx として返す（500 にしない）。
+      return reply.code(statusCode).send({
+        error: { code: 'BAD_REQUEST', message },
+      });
+    }
     request.log.error({ message }, 'unhandled error');
     return reply.code(500).send({
       error: { code: 'INTERNAL', message: 'サーバー内部でエラーが発生しました' },
