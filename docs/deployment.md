@@ -104,7 +104,7 @@ cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --
 | Workers VPC サービス | `agenthub-prod-api`（`01a24151-2f41-74f2-9795-04b4e75b219b`、http 127.0.0.1:19850） |
 | Access アプリ | `agenthub-production`（`d3804eec-b0f8-474b-a31e-85d5c90ff638`、所有者のみ。対象は独自ドメインだけ。無効にした workers.dev を対象に残すと、認証後の戻り先が workers.dev になり画面が出ない） |
 | 本番の設定・秘密 | この PC の `~/.config/agenthub/`（700。`prod.env`・`prod-pins.tsv`・`tunnel.json` は 600）。リポジトリには置かない |
-| 起動 | `~/.config/agenthub/start-prod.sh`（本番API と本番Tunnel。PC再起動後は手動で実行。自動起動は設定しない） |
+| 起動 | systemd のユーザーサービス `agenthub-prod-api` と `agenthub-prod-tunnel`（PC 起動時と異常終了時に自動で起動。下記「本番の起動と自動起動」） |
 | ログ | `~/.local/state/agenthub/`（`prod-api.log`・`prod-tunnel.log`） |
 | 本番API のコード | マージ済み commit に固定した専用チェックアウト `/home/kensan/Projects/Business-Project/AgentHub-prod` |
 
@@ -121,6 +121,28 @@ cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --
 - `CORS_ORIGIN_SUFFIX` は空にする。`.workers.dev` を指定すると、他人の workers.dev からの要求も許可されてしまう。
 - 本番の PIN ファイル、DB のパスワード、Tunnel のトークンは、リポジトリにもログにも置かない。
 - ステージングの主WebUI は、デモPIN による自動ログインのまま変えない。
+
+### 本番の起動と自動起動
+
+| 項目 | 値 |
+| --- | --- |
+| ユニット | `ops/systemd/agenthub-prod-api.service`・`agenthub-prod-tunnel.service`（`~/.config/systemd/user/` に置く） |
+| 起動の契機 | PC 起動時（ユーザーの linger を有効にしておく）。API は異常終了時に5秒後に再起動（5分に5回まで）、Tunnel はネットワークが戻るまで10秒ごとに再試行 |
+| 秘密 | ユニットには書かない。API は `~/.config/agenthub/prod.env`、Tunnel は `tunnel.yml`・`tunnel.json`（いずれも 600）を読む |
+| ログ | `~/.local/state/agenthub/prod-api.log`・`prod-tunnel.log`（これまでと同じ） |
+
+導入（この PC で1回だけ）:
+
+1. 手動で起動したプロセスがあれば止める（同じポートを取り合わないように）。
+2. 2つのユニットを `~/.config/systemd/user/` に置き、`systemctl --user daemon-reload` → `systemctl --user enable --now agenthub-prod-api agenthub-prod-tunnel`。
+3. `curl http://127.0.0.1:19850/api/health` が 200、Tunnel のログに接続の登録が出ることを確かめる。
+
+操作:
+
+- 状態: `systemctl --user status agenthub-prod-api agenthub-prod-tunnel`
+- 再起動（本番チェックアウトを新しい commit に進めたあと等）: `systemctl --user restart agenthub-prod-api`
+- 自動起動をやめる: `systemctl --user disable --now agenthub-prod-api agenthub-prod-tunnel`（手動の `start-prod.sh` に戻せる）
+- Node を更新したときは、API ユニットの `PATH` の版を合わせる。
 
 ### 本番のバックアップ（毎日）
 

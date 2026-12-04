@@ -1,0 +1,29 @@
+# Agent Hub 本番API（127.0.0.1:19850）。PC 起動時（ユーザーの linger）と異常終了時に自動で起動する。
+# 置き場所: ~/.config/systemd/user/（手順は docs/deployment.md の「本番の起動と自動起動」）
+# 秘密（DB 接続情報など）は ~/.config/agenthub/prod.env（600）から読み、このファイルには書かない。
+[Unit]
+Description=Agent Hub production API (127.0.0.1:19850)
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# マージ済み commit に固定した本番チェックアウト
+WorkingDirectory=%h/Projects/Business-Project/AgentHub-prod/apps/api
+# Node は nvm の版を使う。Node を更新したときはここも変える。
+Environment=PATH=%h/.nvm/versions/node/v22.22.3/bin:/usr/local/bin:/usr/bin:/bin
+# 起動直後に PostgreSQL がまだ準備中なら待つ
+ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until pg_isready -q; do sleep 1; done'
+# prod.env はシェル形式（start-prod.sh と同じ読み方）
+ExecStart=/bin/bash -c 'set -a; . %h/.config/agenthub/prod.env; set +a; exec ./node_modules/.bin/tsx src/index.ts'
+TimeoutStartSec=120
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+StandardOutput=append:%h/.local/state/agenthub/prod-api.log
+StandardError=inherit
+
+[Install]
+WantedBy=default.target
