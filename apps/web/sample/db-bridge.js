@@ -179,13 +179,87 @@
     document.body.appendChild(holder);
   }
 
-  /** 自動解説デモ（音声・字幕）は使わないため、起動ボタンを表示しない。 */
-  function hideAutoTour() {
-    if (document.getElementById('db-bridge-style')) return;
-    var style = document.createElement('style');
-    style.id = 'db-bridge-style';
-    style.textContent = '[data-tour-open]{display:none!important}';
-    document.head.appendChild(style);
+  /**
+   * 本番の表示（2026-12-04 承認の方針「デモ部分を隠す」）。
+   * - DBに無い4画面（権限・ポリシー／実行監視／脆弱性一斉調査／資産台帳・設定）をメニューから外す
+   * - 計測していない値（本日の実行・関所の実行数・緊急の脆弱性・実行回数・実行の推移・関所の稼働表示）を出さない
+   * - 自動解説デモ、異常・改ざんのシミュレーションを出さない
+   */
+  var DEMO_ROUTES = { policy: true, monitor: true, scan: true, assets: true };
+  var DEMO_ROUTE_FALLBACK = { monitor: 'catalog' };
+
+  var PRODUCTION_CSS = [
+    '[data-tour-open]{display:none!important}',
+    '#nav .ni[data-r="policy"],#nav .ni[data-r="monitor"],#nav .ni[data-r="scan"],#nav .ni[data-r="assets"]{display:none!important}',
+    '#nav .ng:has(+ .ni[data-r="scan"]){display:none!important}',
+    '.sfoot{display:none!important}',
+    '#sres [data-r="assets"]{display:none!important}',
+    'body[data-db-route="dash"] #view .g.g6{grid-template-columns:repeat(4,minmax(0,1fr))}',
+    'body[data-db-route="dash"] #view .g.g6>.kpi:nth-child(4),body[data-db-route="dash"] #view .g.g6>.kpi:nth-child(5){display:none!important}',
+    'body[data-db-route="dash"] #view .row.mt:has(#chart){display:none!important}',
+    '#scanmini,#view .ch:has(+ #scanmini){display:none!important}',
+    '#view .ft>span:has(use[href="#i-log"]){display:none!important}',
+    '#view .drawer dl>dt:last-of-type,#view .drawer dl>dd:last-of-type{display:none!important}',
+    'body[data-db-route="kill"] #view table.tb tr>:nth-child(3),body[data-db-route="kill"] #view table.tb tr>:nth-child(4){display:none!important}',
+    '[data-act="simAnom"],[data-act="tamper"],[data-act="untamper"]{display:none!important}',
+  ].join('\n');
+
+  function currentRoute() {
+    var match = location.hash.match(/#\/(\w+)/);
+    return match ? match[1] : 'dash';
+  }
+
+  /** デモの画面へ直接移動された場合はダッシュボードへ戻す。 */
+  function guardRoute() {
+    var route = currentRoute();
+    if (DEMO_ROUTES[route]) {
+      location.replace('#/' + (DEMO_ROUTE_FALLBACK[route] || 'dash'));
+      return;
+    }
+    document.body.setAttribute('data-db-route', route);
+  }
+
+  /** デモの画面に向けた通知（計測していない拒否・調査など）を出さない。 */
+  function pruneDemoNotifications() {
+    if (!Array.isArray(S.notifs)) return;
+    var kept = S.notifs.filter(function (item) {
+      return !DEMO_ROUTES[item.route];
+    });
+    if (kept.length === S.notifs.length) return;
+    S.notifs = kept;
+    var badge = document.getElementById('bellc');
+    if (badge) {
+      var unread = kept.filter(function (item) {
+        return !item.read;
+      }).length;
+      badge.textContent = unread;
+      badge.style.display = unread ? '' : 'none';
+    }
+    var alerts = document.getElementById('alerts');
+    if (alerts && currentRoute() === 'dash') window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }
+
+  function applyProductionView() {
+    if (!document.getElementById('db-bridge-style')) {
+      var style = document.createElement('style');
+      style.id = 'db-bridge-style';
+      style.textContent = PRODUCTION_CSS;
+      document.head.appendChild(style);
+    }
+    window.addEventListener('hashchange', guardRoute);
+    guardRoute();
+    setInterval(pruneDemoNotifications, 1000);
+    var originalGo = ACT.go;
+    if (typeof originalGo === 'function') {
+      ACT.go = function (element) {
+        var target = element && element.getAttribute('data-r');
+        if (target && DEMO_ROUTES[target]) {
+          location.hash = '#/' + (DEMO_ROUTE_FALLBACK[target] || 'dash');
+          return undefined;
+        }
+        return originalGo.apply(this, arguments);
+      };
+    }
   }
 
   /** サンプル側の検証ロジック（SHA(JSON.stringify([seq,at,actor,action,target,detail,prev]))）に合わせて鎖を作り直す。 */
@@ -337,7 +411,7 @@
 
   /* ---------- データ参照 ---------- */
   function boot() {
-    hideAutoTour();
+    applyProductionView();
     installFallbackTargets();
     run(function () {
       return loadMasters().then(refresh);
