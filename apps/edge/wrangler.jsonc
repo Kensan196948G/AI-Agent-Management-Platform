@@ -4,7 +4,9 @@
   "name": "agenthub",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-10",
-  "workers_dev": true,
+  // 本番URLは独自ドメイン（ユーザー指示 2026-12-04）。workers.dev は無効にして入口を1つにする。
+  "workers_dev": false,
+  "routes": [{ "pattern": "agenthub.mirai-dx-platform.com", "custom_domain": true }],
   "preview_urls": false,
   "assets": {
     "directory": "./public",
