@@ -391,16 +391,43 @@ test('S10 改ざんチェックはDBの監査ログも検証する', async ({ pa
   expect(errors).toEqual([]);
 });
 
-test('自動解説デモは表示せず、全メニューを開いてもエラーにならない', async ({ page }) => {
+test('本番表示: デモの画面と計測していない値を出さず、全メニューがエラーにならない', async ({ page }) => {
   const errors = await openApp(page);
   await expect(page.locator('[data-tour-open]:visible')).toHaveCount(0);
-  for (const route of ['dash', 'catalog', 'lab', 'flow', 'lend', 'policy', 'monitor', 'audit', 'kill', 'scan', 'assets']) {
+  // メニューはDBとつながる7画面だけ。
+  const menus = await page
+    .locator('#nav .ni:visible')
+    .evaluateAll((items) => items.map((item) => item.getAttribute('data-r') ?? ''));
+  expect(menus).toEqual(['dash', 'catalog', 'lab', 'flow', 'lend', 'audit', 'kill']);
+  for (const route of menus) {
     await page.evaluate((r) => {
       location.hash = '#/' + r;
     }, route);
     await page.waitForTimeout(400);
-    expect(((await page.locator('#view').innerText()) || '').length, route).toBeGreaterThan(80);
+    expect((await page.locator('#view').innerText()).length, route).toBeGreaterThan(80);
   }
+  // デモの画面へ直接移動しても、DBとつながる画面へ戻る。
+  for (const [route, fallback] of [
+    ['policy', '#/dash'],
+    ['scan', '#/dash'],
+    ['assets', '#/dash'],
+    ['monitor', '#/catalog'],
+  ]) {
+    await page.evaluate((r) => {
+      location.hash = '#/' + r;
+    }, route);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(fallback);
+  }
+  // ダッシュボードに計測していない値を出さない。
+  await page.evaluate(() => {
+    location.hash = '#/dash';
+  });
+  await page.waitForTimeout(400);
+  const dash = await page.locator('#view').innerText();
+  expect(dash).not.toContain('本日の実行');
+  expect(dash).not.toContain('緊急の脆弱性');
+  expect(dash).not.toContain('関所を通った実行数');
+  await expect(page.locator('[data-act="simAnom"]:visible, [data-act="tamper"]:visible')).toHaveCount(0);
   // 緊急停止は、DBに存在するエージェントが選ばれている。
   await page.evaluate(() => {
     location.hash = '#/kill';
@@ -410,16 +437,11 @@ test('自動解説デモは表示せず、全メニューを開いてもエラ�
     return S.agents.some((agent) => agent.id === S.ui.killSel);
   });
   expect(selected).toBe(true);
-  // 検証やシミュレーションの途中で別の画面へ移っても例外にならない。
+  // 改ざんチェックの途中で別の画面へ移っても例外にならない。
   await page.evaluate(() => {
     location.hash = '#/audit';
   });
   await page.locator('[data-act="verify"]').click();
-  await page.evaluate(() => {
-    location.hash = '#/policy';
-  });
-  await page.locator('[data-act="ruleSw"]').first().click();
-  await page.locator('[data-act="simulate"]').click();
   await page.evaluate(() => {
     location.hash = '#/dash';
   });
