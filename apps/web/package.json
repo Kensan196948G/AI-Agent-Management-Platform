@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:sample": "playwright test -c playwright.sample.config.ts"
   },
   "dependencies": {
     "@agenthub/shared": "workspace:*",

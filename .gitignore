@@ -14,3 +14,4 @@ test-results/
 .dsh-task-state/
 .env.local
 .auth/
+playwright-report-sample/

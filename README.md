@@ -105,7 +105,8 @@ pnpm typecheck
 pnpm lint
 pnpm test                    # 37件（ドメイン14 / API 23）
 pnpm build
-pnpm --filter @agenthub/web test:e2e       # UI E2E 10件（API/Web起動が必要）
+pnpm --filter @agenthub/web test:e2e       # 実DB版コンソールのUI E2E 10件（API/Web起動が必要）
+pnpm --filter @agenthub/web test:e2e:sample  # サンプルUI×DBブリッジのE2E 5件（API 19760 / サンプル 19762 が必要）
 pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
 ```
 
