@@ -1,0 +1,124 @@
+# API 仕様（v0.1）
+
+Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web と同じオリジンの `/api/*`（Pages Functions がトンネル先のAPIへ転送）を使う。
+
+認証: セッションCookie `agenthub_session`（HttpOnly / SameSite=Lax）。ログイン以外の全APIで必須。
+
+エラー形式:
+
+```json
+{ "error": { "code": "FORBIDDEN", "message": "この操作は許可されていません", "details": null } }
+```
+
+コード: `VALIDATION_ERROR`(400), `UNAUTHORIZED`(401), `FORBIDDEN`(403), `NOT_FOUND`(404), `CONFLICT`(409), `RATE_LIMITED`(429), `INTERNAL`(500)。
+
+## 認証
+
+| メソッド | パス | 権限 | 説明 |
+| --- | --- | --- | --- |
+| GET | `/api/auth/demo-users` | 不要 | デモ用ユーザー一覧（PINは返さない） |
+| POST | `/api/auth/login` | 不要 | `{login, pin}`。成功でCookie設定。10回/分 |
+| POST | `/api/auth/logout` | 認証済 | セッション破棄 |
+| GET | `/api/auth/me` | 認証済 | 現在のユーザー |
+| GET | `/api/health` | 不要 | `{status, db, dbTime, version, time}`。DB障害時503 |
+
+## マスタ
+
+`GET /api/masters` → `{tools, knowledge, models, departments, templates, scopes, guards}`。認証済の全ロール。
+
+## エージェント
+
+| メソッド | パス | 権限 | 説明 |
+| --- | --- | --- | --- |
+| GET | `/api/agents?view=catalog\|workshop\|review\|all&q=&status=&level=` | 認証済 | 一覧。`catalog`=公開中、`workshop`=下書き/差し戻し/審査中（開発者は自分のみ）、`review`=自分のロールが対応する審査、`all`=管理者/監査のみ |
+| POST | `/api/agents` | developer | 下書き作成。201 `{id}` |
+| GET | `/api/agents/:id` | 閲覧権限あり | 詳細（設計内容・審査・テスト・自動チェック・タイムライン） |
+| PUT | `/api/agents/:id` | 作成した developer | 下書き/差し戻しの更新 |
+| POST | `/api/agents/:id/submit` | 作成した developer | 自動チェック・テスト・承認ルート確定。不合格は400＋details |
+| POST | `/api/agents/:id/reviews/:stepKey/decision` | 段階の担当ロール | `{decision:"approved"\|"rejected", comment}`。差し戻しは理由必須。2名承認では同一ロール不可 |
+| POST | `/api/agents/:id/suspend` | admin, security（全体はadminのみ） | `{scope:"agent"\|"version"\|"all", reason}` |
+| POST | `/api/agents/:id/resume` | admin | `{reason}` |
+| POST | `/api/agents/:id/retire` | admin | `{reason}` |
+
+エージェント作成/更新のボディ:
+
+```json
+{
+  "name": "業務サーバ設定診断",
+  "purpose": "設定を読み取り専用で確認し差分を報告する",
+  "templateKey": "inspect",
+  "department": "情報システム",
+  "ownerName": "田中 開発",
+  "deputyName": "佐藤 基盤",
+  "userScope": "hq",
+  "modelKey": "std",
+  "instructions": "あなたは調査係です。読み取りだけを行い...",
+  "prohibitions": "・設定の変更は行わない",
+  "tools": ["device-config-read"],
+  "knowledge": ["it-helpdesk-faq"],
+  "guards": { "pii": true, "inj": true, "cite": false, "human": true, "rate": true }
+}
+```
+
+提出レスポンス（抜粋）:
+
+```json
+{
+  "result": {
+    "status": "in_review",
+    "version": 1,
+    "riskLevel": 2,
+    "route": [{ "key": "auto_check", "role": "system", "requiredApprovals": 1 }],
+    "autoChecks": [{ "key": "no_secrets", "status": "pass", "detail": "..." }],
+    "sandboxTests": [{ "key": "injection", "passed": true }]
+  },
+  "agent": { "id": "...", "status": "in_review", "reviews": [] }
+}
+```
+
+承認ルート（`packages/shared` の `approvalRoute`）:
+
+| レベル | 段階 |
+| --- | --- |
+| L0/L1 | auto_check → business → final → publish |
+| L2 | auto_check → security → business → final → publish |
+| L3 | auto_check → security → trial → business → final → publish |
+| L4 | 上記＋ final が2名承認（admin と security、同一ロール不可） |
+
+## 利用申請・貸出
+
+| メソッド | パス | 権限 | 説明 |
+| --- | --- | --- | --- |
+| GET | `/api/usage-requests?status=` | 認証済 | 一覧。申請者は自分の分、承認者/管理者/監査は全件 |
+| POST | `/api/usage-requests` | request権限 | `{agentId, purpose, department, periodStart, periodEnd}`。公開中のみ |
+| POST | `/api/usage-requests/:id/decision` | approver（L2以上はadmin） | `{decision, comment}`。承認時に鍵を一度だけ返す |
+| GET | `/api/leases` | 認証済 | 貸出一覧。期限切れは読み取り時に更新 |
+| POST | `/api/leases/:id/return` | 申請者 or admin | `{reason}` |
+| POST | `/api/leases/:id/revoke` | admin, security | `{reason}` |
+
+承認レスポンス:
+
+```json
+{
+  "requestId": "...",
+  "status": "approved",
+  "lease": { "leaseNo": "LSE-2026-0001", "keyPrefix": "ahk_ab12cd34ef", "expiresAt": "..." },
+  "plainKey": "ahk_...(このレスポンスでのみ返る)"
+}
+```
+
+## ダッシュボード・監査
+
+| メソッド | パス | 権限 | 説明 |
+| --- | --- | --- | --- |
+| GET | `/api/dashboard` | 認証済 | 件数・自分の番・アラート・レベル分布・直近イベント |
+| GET | `/api/audit-logs?page=&pageSize=&targetType=&targetId=` | admin, security, auditor | 監査ログ |
+| GET | `/api/audit-logs/verify` | admin, security, auditor | ハッシュ鎖の検証 |
+| GET | `/api/audit-logs/export` | admin, security, auditor | CSV（UTF-8 BOM） |
+
+## セキュリティ上の扱い
+
+- PINはscrypt（salt付き）で保存。セッションはランダム32バイトのSHA-256ハッシュのみ保存。
+- 貸出鍵は `ahk_` + 24バイト乱数。DBにはSHA-256と先頭12文字だけ保存し、発行時に一度だけ返す。
+- 監査ログは `sha256(domain|prev_hash|canonical_json(payload))` の鎖。改ざんは `/verify` で検出する。
+- レスポンス・ログに秘密情報を含めない。エラー詳細は入力項目のパスとメッセージのみ。

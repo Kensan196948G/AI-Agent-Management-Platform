@@ -1,0 +1,98 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import { ZodError } from 'zod';
+import type { DbPool } from './db';
+import { config } from './config';
+import { ApiError } from './errors';
+import { SESSION_COOKIE, loadSession } from './auth';
+import { registerAuthRoutes } from './routes/auth';
+import { registerAgentRoutes } from './routes/agents';
+import { registerRequestRoutes } from './routes/requests';
+import { registerDashboardRoutes } from './routes/dashboard';
+import { registerAuditRoutes } from './routes/audit';
+import { registerMasterRoutes } from './routes/masters';
+import { registerHealthRoutes } from './routes/health';
+
+export interface AppDeps {
+  pool: DbPool;
+  logger?: boolean;
+}
+
+const PUBLIC_PATHS = ['/api/health', '/api/auth/login', '/api/auth/demo-users'];
+
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: deps.logger === false ? false : { level: config.logLevel },
+    trustProxy: true,
+    bodyLimit: 512 * 1024,
+  });
+
+  await app.register(cookie);
+  await app.register(cors, {
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      if (config.corsOrigins.includes(origin)) return callback(null, true);
+      if (config.corsOriginSuffix && new URL(origin).hostname.endsWith(config.corsOriginSuffix)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+    credentials: true,
+  });
+  await app.register(rateLimit, { global: false });
+
+  // 認証: セッションCookieを検証して request.user を埋める。
+  app.addHook('onRequest', async (request) => {
+    if (PUBLIC_PATHS.some((path) => request.url.startsWith(path))) return;
+    const token = request.cookies[SESSION_COOKIE];
+    if (!token) return;
+    const user = await loadSession(deps.pool, token);
+    if (user) request.user = user;
+  });
+
+  app.addHook('preHandler', async (request) => {
+    if (PUBLIC_PATHS.some((path) => request.url.startsWith(path))) return;
+    if (!request.user) {
+      throw new ApiError(401, 'UNAUTHORIZED', 'ログインが必要です');
+    }
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ApiError) {
+      return reply.code(error.status).send({
+        error: { code: error.code, message: error.message, details: error.details },
+      });
+    }
+    if (error instanceof ZodError) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: '入力内容を確認してください',
+          details: error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
+        },
+      });
+    }
+    if ((error as { statusCode?: number }).statusCode === 429) {
+      return reply.code(429).send({
+        error: { code: 'RATE_LIMITED', message: '試行回数が多すぎます。しばらく待ってから再試行してください' },
+      });
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    request.log.error({ message }, 'unhandled error');
+    return reply.code(500).send({
+      error: { code: 'INTERNAL', message: 'サーバー内部でエラーが発生しました' },
+    });
+  });
+
+  await registerHealthRoutes(app, deps);
+  await registerAuthRoutes(app, deps);
+  await registerMasterRoutes(app, deps);
+  await registerAgentRoutes(app, deps);
+  await registerRequestRoutes(app, deps);
+  await registerDashboardRoutes(app, deps);
+  await registerAuditRoutes(app, deps);
+
+  return app;
+}

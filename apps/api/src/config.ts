@@ -1,0 +1,56 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import dotenv from 'dotenv';
+
+/** リポジトリ直下の .env（無ければカレントの .env）を読み込む。 */
+function loadEnv(): void {
+  const rootEnv = path.resolve(process.cwd(), '../../.env');
+  const localEnv = path.resolve(process.cwd(), '.env');
+  if (fs.existsSync(rootEnv)) dotenv.config({ path: rootEnv });
+  if (fs.existsSync(localEnv)) dotenv.config({ path: localEnv, override: false });
+}
+
+loadEnv();
+
+export const config = {
+  port: Number(process.env.PORT ?? 19750),
+  host: process.env.HOST ?? '127.0.0.1',
+  nodeEnv: process.env.NODE_ENV ?? 'development',
+  sessionSecret: process.env.SESSION_SECRET ?? 'dev-only-secret-change-me-please-32chars',
+  sessionTtlHours: Number(process.env.SESSION_TTL_HOURS ?? 12),
+  cookieSecure: process.env.COOKIE_SECURE === '1',
+  corsOrigins: (process.env.CORS_ORIGINS ?? 'http://127.0.0.1:19751,http://localhost:19751')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  corsOriginSuffix: process.env.CORS_ORIGIN_SUFFIX ?? '',
+  logLevel: process.env.LOG_LEVEL ?? 'info',
+  /** 監査ログのハッシュ鎖を検証するための秘密ではないドメイン分離子。 */
+  auditDomain: 'agenthub-audit-v1',
+};
+
+export interface DbSettings {
+  connectionString?: string;
+  host?: string;
+  port?: number;
+  database?: string;
+  user?: string;
+  password?: string;
+}
+
+/** ローカルは Unix ソケット（peer認証）、CI は TEST_DATABASE_URL / DATABASE_URL を使う。 */
+export function dbSettings(target: 'app' | 'test' = 'app', env: NodeJS.ProcessEnv = process.env): DbSettings {
+  const url = target === 'test' ? env.TEST_DATABASE_URL : env.DATABASE_URL;
+  if (url) return { connectionString: url };
+  const database =
+    target === 'test'
+      ? env.TEST_PGDATABASE ?? 'agenthub_test'
+      : env.PGDATABASE ?? 'agenthub_mvp';
+  return {
+    host: env.PGHOST ?? '/var/run/postgresql',
+    port: Number(env.PGPORT ?? 5432),
+    database,
+    user: env.PGUSER ?? process.env.USER,
+    password: env.PGPASSWORD,
+  };
+}
