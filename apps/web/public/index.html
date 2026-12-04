@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Hub MVP - 配備確認</title>
+    <style>
+      body { font-family: system-ui, "Noto Sans JP", sans-serif; margin: 40px; color: #0f172a; background: #f3f6fb; }
+      main { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #dbe3ee; border-radius: 12px; padding: 24px; }
+      code { background: #eef2f8; padding: 2px 6px; border-radius: 6px; }
+      .ok { color: #16a34a; font-weight: 700; }
+      .ng { color: #dc2626; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Agent Hub MVP</h1>
+      <p>このページは Cloudflare Pages と API トンネルの配備確認用です（WebUIは設計承認後に実装します）。</p>
+      <p>API health: <span id="status">確認中...</span></p>
+      <pre id="detail"></pre>
+    </main>
+    <script>
+      fetch('/api/health')
+        .then(async (response) => ({ status: response.status, body: await response.text() }))
+        .then(({ status, body }) => {
+          document.getElementById('status').textContent = status === 200 ? 'OK (' + status + ')' : 'NG (' + status + ')';
+          document.getElementById('status').className = status === 200 ? 'ok' : 'ng';
+          document.getElementById('detail').textContent = body;
+        })
+        .catch((error) => {
+          document.getElementById('status').textContent = 'NG (network)';
+          document.getElementById('status').className = 'ng';
+          document.getElementById('detail').textContent = String(error);
+        });
+    </script>
+  </body>
+</html>

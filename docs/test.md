@@ -1,0 +1,53 @@
+# テスト計画と結果
+
+最終更新: 2026-12-04（WebUI実装前）
+
+## 環境
+
+- ホスト: Ubuntu 24.04 / Node 22.22.3 / pnpm 10.34.9
+- PostgreSQL 16.16（ローカル、専用DB `agenthub_mvp` / `agenthub_test`）
+- API: `apps/api`（Fastify 5）
+- 実行コマンドはリポジトリルートで実行。
+
+## 実施済み
+
+| 種別 | コマンド | 結果 |
+| --- | --- | --- |
+| 型検査 | `pnpm typecheck` | 成功（エラー0） |
+| Lint | `pnpm lint` | 成功（エラー0、警告0に修正済み） |
+| ドメインテスト | `pnpm test`（`test/domain.test.ts`） | 14件成功 |
+| API統合テスト | `pnpm test`（`test/api.test.ts`） | 18件成功 |
+| Migration | `pnpm db:migrate` | `001_init.sql` 適用 |
+| Seed | `pnpm db:seed` | users 6 / tools 18 / knowledge 6 / agents 7 / review_steps 30 / requests 3 / leases 2 / audit 46 |
+| DB再現性 | `pnpm db:verify` | `ok: true`、監査ハッシュ鎖 `valid: true`（46件） |
+| API疎通 | `GET /api/health` | 200 `{status:ok, db:ok}`（ローカル） |
+| Tunnel疎通 | `GET https://agenthub-api-mvp.mirai-dx-platform.com/api/health` | 200 `{status:ok, db:ok}` |
+| Pages配備 | `wrangler pages deploy` | 成功（Deployment `aa0220c0`、Functionsバンドル済み） |
+| Pages Function疎通 | `GET /api/health`（Pages経由） | **未検証**（本ホストの外向きポリシーで `*.pages.dev` へ到達できない） |
+
+## テストの内訳（32件）
+
+- リスクレベル・承認ルート（L0/L2/L3/L4の段階、L4は2名）
+- サンドボックステスト6種の合否、書き込み道具と人の確認
+- 秘密情報の検出（password/APIキー/接続文字列）と通常文の非検出
+- 自動チェック7項目（責任者=代わりの人、禁止事項の警告）
+- 権限表（作成は開発者のみ、停止は管理者/セキュリティ、全体停止は管理者のみ）
+- 認証（未ログイン401、PIN誤り401、PIN非公開）
+- 作成・入力検証・秘密情報による提出拒否
+- L2の承認ルート確定、職務分離、差し戻し→第2版再提出、差し戻し理由必須
+- 段階審査→公開→Agent ID発行、監査鎖の検証
+- 利用申請（L2は管理者のみ承認、鍵は一度だけ、DBはハッシュ保存、二重承認409、返却）
+- 停止中の申請拒否、停止時の鍵失効→再開、セキュリティ担当の全体停止拒否
+- 監査ログの改ざん検知、閲覧権限
+
+## 未実施（WebUI・Preview実装後）
+
+- Playwright E2E（主要3フロー、Loading/Empty/エラー状態、キーボード操作）
+- Preview上の実動作確認（画面→API→PostgreSQL→再読込）
+- アクセシビリティ確認（フォーカス、ラベル、コントラスト）
+- 秘密情報のレスポンス・ログ非混入の実画面確認
+
+## 既知の制約
+
+- GitHub Actions のワークフロー追加は、本ホストのローカルポリシー（self-evolution policy gate: `.github/workflows` = DEPLOY critical）により拒否される。CIは未設定。ローカルで同等の検証を実行し、PRに証跡を残す。
+- `*.pages.dev` への到達が本ホストの外向きポリシーでブロックされるため、Pages側の機能確認はTunnel経由のPreviewで代替する（同一ビルド）。
