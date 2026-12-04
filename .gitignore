@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+playwright-report/
+test-results/
+.wrangler/
+.tmp/
+*.tsbuildinfo
+.dsh-task-state/
+.env.local
