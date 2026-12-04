@@ -32,6 +32,8 @@
 | サンプル原本の同一性 | `/raw` の応答SHA-256を添付と比較 | **一致**（`docs/verification/2026-12-04-sample-verbatim.md`） |
 | サンプル×DBブリッジ（参照） | 公開URLで agents/requests/lendings/audit をDBから表示 | agents 7 / requests 5 / lendings 2 / audit 47（`docs/verification/2026-12-04-sample-db-bridge.md`） |
 | サンプル×DBブリッジ（書込） | S04承認・S02申請・S05承認/鍵・S09停止・S03提出 | すべてDBに反映（同記録） |
+| サンプル×DBブリッジ E2E（専用DB） | `pnpm --filter @agenthub/web test:e2e:sample` | **5/5 PASS**（44.4s、agenthub_bridge_e2e） |
+| サンプル×DBブリッジ E2E（Preview） | `SAMPLE_BASE_URL=https://agenthub-mvp.mirai-dx-platform.com …` | **5/5 PASS**（51.9s、検証後に再Seed） |
 | Preview API E2E | `pnpm --filter @agenthub/api e2e:preview` | **19/19 PASS**（Cloudflare Tunnel→API→PostgreSQL、`docs/verification/2026-12-04-preview-api-e2e.md`） |
 
 ## テストの内訳（37件）

@@ -57,3 +57,48 @@ https://agenthub-mvp.mirai-dx-platform.com/
 - コンソールエラーなし。
 - `/raw` のSHA-256が添付と一致。
 - 上記の書込5操作をUIから実行し、psqlでDBの変化を確認（検証後にDBを再Seed）。
+
+
+## 自動E2E（2026-12-04 15:08〜15:10 JST）
+
+`apps/web/e2e-sample/sample-bridge.spec.ts` を追加した。サンプルのUI要素（`data-act` / `data-in`）を操作し、
+DBの変化をAPIで確認する。5件・直列実行。
+
+| # | テスト | 確認内容 |
+| --- | --- | --- |
+| 1 | DBのデータが表示され、監査ログの検証が通る | agents 7 / review 2 / lendings 2、`S.ui.verify.ok === true`、pageerrorなし |
+| 2 | S04 セキュリティ審査の承認 | `review_steps.security=approved`、business=current |
+| 3 | S02→S05 利用申請・承認・鍵発行 | 申請が approved、lease が active |
+| 4 | S09 緊急停止 | 対象agentが suspended |
+| 5 | S03 工房の新規提出 | 新規agentが in_review |
+
+実行結果:
+
+- **専用DB（`agenthub_bridge_e2e`）**: 5/5 PASS（44.4秒）
+- **公開Preview（`https://agenthub-mvp.mirai-dx-platform.com`）**: 5/5 PASS（51.9秒）
+- Preview実行後、デモDBを再Seed（agents 7 / requests 3 / leases 2 / audit 46）。
+
+再現手順（専用DB）:
+
+```bash
+createdb agenthub_bridge_e2e
+PGDATABASE=agenthub_bridge_e2e pnpm db:migrate
+PGDATABASE=agenthub_bridge_e2e pnpm db:seed
+# 別端末1: テスト用API
+cd apps/api && PGDATABASE=agenthub_bridge_e2e PORT=19760 LOGIN_RATE_LIMIT_MAX=200 \
+  CORS_ORIGINS=http://127.0.0.1:19762 npx tsx src/index.ts
+# 別端末2: サンプル配信
+SAMPLE_PORT=19762 API_PORT=19760 node scripts/sample-preview.mjs
+# 実行
+pnpm --filter @agenthub/web test:e2e:sample
+```
+
+公開Previewに対して実行する場合:
+
+```bash
+PGDATABASE=agenthub_mvp pnpm db:seed --reset
+cd apps/web && SAMPLE_BASE_URL=https://agenthub-mvp.mirai-dx-platform.com npx playwright test -c playwright.sample.config.ts
+PGDATABASE=agenthub_mvp pnpm db:seed --reset   # 後片付け
+```
+
+注意: S04テストは「セキュリティ審査が現在の段階」であることを前提にするため、実行前にSeed状態へ戻す。
