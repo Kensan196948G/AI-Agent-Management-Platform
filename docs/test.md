@@ -28,7 +28,8 @@
 | DB復旧 | `pg_dump` → `pg_restore` → `db:verify` | 復元先で件数一致・監査鎖 valid（`docs/verification/2026-12-04-db-restore.md`） |
 | 空DB再現 | `createdb` → `db:migrate` → `db:seed` → API起動 → E2E | **19/19 PASS**（別DB・別ポート、`docs/verification/2026-12-04-clean-rebuild.md`） |
 | UI E2E（ローカル） | `pnpm --filter @agenthub/web test:e2e` | **10/10 PASS**（31.6s） |
-| UI E2E（Preview） | 同上（`E2E_BASE_URL=https://agenthub-mvp.mirai-dx-platform.com`） | **10/10 PASS**（49.9s、Cloudflare Tunnel→API→PostgreSQL） |
+| UI E2E（コンソールPreview） | 同上（`E2E_BASE_URL=https://agenthub-console.mirai-dx-platform.com`） | **10/10 PASS**（48.8s、Cloudflare Tunnel→API→PostgreSQL） |
+| サンプル100%配信 | 公開URLの応答SHA-256を添付と比較 | **一致**（`docs/verification/2026-12-04-sample-verbatim.md`） |
 | Preview API E2E | `pnpm --filter @agenthub/api e2e:preview` | **19/19 PASS**（Cloudflare Tunnel→API→PostgreSQL、`docs/verification/2026-12-04-preview-api-e2e.md`） |
 
 ## テストの内訳（37件）

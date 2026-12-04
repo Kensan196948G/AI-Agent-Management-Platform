@@ -3,21 +3,27 @@
 AIエージェントの「作る・配る・縛る・見張る・止める」を1か所で管理する、個人利用向けのMVPです。
 企画構想案 V1.3 の Phase 1（台帳・カタログ・工房・審査フロー・受払）を、PCブラウザ向けのWebUIとローカルPostgreSQLで実装しています。
 
-- **Preview（今すぐ試す）**: https://agenthub-mvp.mirai-dx-platform.com
-  - Cloudflare Tunnel → ローカルWeb（Vite preview）→ ローカルAPI → ローカルPostgreSQL
-  - Cloudflare Pages にも配備済み（`agenthub-mvp.pages.dev`）だが、本ホストの外向きポリシーで `*.pages.dev` へは到達できないため、検証はTunnel側で行っています。
+- **主WebUI（添付サンプルを100%そのまま配信）**: https://agenthub-mvp.mirai-dx-platform.com
+  - 添付の `AI Agent Management Platform オフラインサンプル V1.2.html` を改変せず配信（SHA-256一致）。11画面・ロール切替・ダミーデータがそのまま動作します。
+  - Cloudflare Pages（`agenthub-mvp.pages.dev`）にも同じサンプルを配備済み。
+- **実DB版コンソール（作成→審査→公開、申請→鍵、停止→再開）**: https://agenthub-console.mirai-dx-platform.com
+  - Cloudflare Tunnel → Vite preview → Fastify API → ローカルPostgreSQL。架空Seedのみ。
 - データはすべて架空のSeedです。実データ・個人情報は含みません。
 
-## 今すぐ試す（5ステップ）
+## 今すぐ試す
 
-1. https://agenthub-mvp.mirai-dx-platform.com/login を開く
-2. 「佐藤 基盤（基盤管理者）」を選び、PIN `1234` でログインする
-3. ダッシュボードで件数・アラート・最近の動きを確認する
-4. カタログで「社内文書QA」を開き、利用目的を入れて申請する
-5. ログアウトして「鈴木 承認」または「佐藤 基盤」でログインし、「受払・承認」で承認する（L2以上は基盤管理者のみ）
+### 主WebUI（サンプル100%）
+1. https://agenthub-mvp.mirai-dx-platform.com を開く
+2. ウェルカムモーダルで「自分で操作する」を選ぶ
+3. 左メニューから11画面（ダッシュボード/カタログ/工房/審査/受払/権利・ポリシー/実行監視/監査ログ/緊急停止/脆弱性調査/資産台帳）を切り替える
+4. 右上のロール切替で6ロールの表示差を確認する（すべてダミーデータ）
 
-作成→審査→公開を試す場合は「田中 開発」でログインし、工房の7ステップから作成→提出、
-「高橋 守（セキュリティ）」「鈴木 承認」「佐藤 基盤」の順に承認します。
+### 実DB版コンソール（実データの流れ）
+1. https://agenthub-console.mirai-dx-platform.com/login を開く
+2. 「佐藤 基盤」＋PIN `1234` でログイン
+3. カタログで「社内文書QA」を開き、利用目的を入れて申請
+4. ログアウトして「鈴木 承認」または「佐藤 基盤」でログインし、「受払・承認」で承認（L2以上は基盤管理者のみ）
+5. 作成→審査は「田中 開発」→「高橋 守」→「鈴木 承認」→「佐藤 基盤」の順
 
 ## 機能
 
@@ -110,6 +116,7 @@ pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
 - サンドボックステストは提出内容のルール判定であり、LLMの実行結果ではありません。
 - MCPゲートウェイ・実行基盤・脆弱性調査・外部通知は未実装です（`docs/backlog.md`）。
 - 本番環境の変更は行いません。Previewは架空データ専用です。
+- 主WebUI（サンプル）はダミーデータのみで、実DBとは接続していません。実データの操作はコンソール版で行います。
 - GitHub Actions はローカルポリシー（`.github/workflows` の書込禁止）により未設定です。
 - OpenDesign は `http://127.0.0.1:5173` で起動できます（`docs/deployment.md`）。公開TunnelはAPIが無認証のため停止しています。
 
