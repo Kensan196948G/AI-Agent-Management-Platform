@@ -10,7 +10,7 @@
   "scripts": {
     "dev:api": "pnpm --filter @agenthub/api dev",
     "dev:web": "pnpm --filter @agenthub/web dev",
-    "build": "pnpm --filter @agenthub/web build",
+    "build": "pnpm --filter @agenthub/web build && pnpm --filter @agenthub/edge check",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",
     "test": "pnpm --filter @agenthub/api test",

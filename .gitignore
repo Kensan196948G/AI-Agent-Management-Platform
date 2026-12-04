@@ -15,3 +15,6 @@ test-results/
 .env.local
 .auth/
 playwright-report-sample/
+# 本番Workerのビルド成果物（scripts/build-edge.mjs が生成）
+apps/edge/public/
+.wrangler/
