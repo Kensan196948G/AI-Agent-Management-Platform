@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BRIDGE_FILE, ROOT, injectBridge, readRawSample } from './sample-inject.mjs';
+import { BRIDGE_FILE, FAVICON_FILE, ROOT, injectBridge, readRawSample } from './sample-inject.mjs';
 
 const OUT = path.join(ROOT, 'apps/edge/public');
 const ORIGINAL = path.join(ROOT, 'AI Agent Management Platform オフラインサンプル V1.2.html');
@@ -28,6 +28,7 @@ if (fs.existsSync(ORIGINAL) && sha256(fs.readFileSync(ORIGINAL, 'utf8')) !== sha
 fs.writeFileSync(path.join(OUT, 'raw.html'), raw);
 fs.writeFileSync(path.join(OUT, 'index.html'), injectBridge(raw));
 fs.copyFileSync(BRIDGE_FILE, path.join(OUT, 'db-bridge.js'));
+fs.copyFileSync(FAVICON_FILE, path.join(OUT, 'favicon.svg'));
 
 execFileSync('pnpm', ['--filter', '@agenthub/web', 'exec', 'vite', 'build', '--outDir', path.join(OUT, 'console'), '--emptyOutDir'], {
   cwd: ROOT,

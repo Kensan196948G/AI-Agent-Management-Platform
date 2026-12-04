@@ -11,6 +11,8 @@ export const ROOT = path.resolve(HERE, '..');
 export const SAMPLE_DIR = path.join(ROOT, 'apps/web/sample');
 export const SAMPLE_FILE = path.join(SAMPLE_DIR, 'index.html');
 export const BRIDGE_FILE = path.join(SAMPLE_DIR, 'db-bridge.js');
+/** タブのアイコン（主WebUIとコンソールで共通）。 */
+export const FAVICON_FILE = path.join(ROOT, 'apps/web/public/favicon.svg');
 
 export const BRIDGE_TAG = '<script src="/db-bridge.js" defer></script>';
 

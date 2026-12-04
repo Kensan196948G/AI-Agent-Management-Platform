@@ -469,3 +469,13 @@ test('案内画面は本番向けの文章で、表示していない機能を�
   await check();
   expect(errors).toEqual([]);
 });
+
+test('タブのアイコンが設定され、取得できる', async ({ page, request }) => {
+  await openApp(page);
+  await expect(page.locator('link[rel="icon"][href="/favicon.svg"]')).toHaveCount(1);
+  const icon = await request.get('/favicon.svg');
+  expect(icon.status()).toBe(200);
+  expect(icon.headers()['content-type']).toContain('image/svg+xml');
+  expect(await icon.text()).toContain('<svg');
+});
+

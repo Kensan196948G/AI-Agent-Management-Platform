@@ -363,7 +363,19 @@
     rewriteToasts();
   }
 
+  /** タブのアイコン。サンプル原本には指定がないため、ここで設定する（ブラウザ既定のアイコンを使わない）。 */
+  function setTabIcon() {
+    if (document.querySelector('link[rel="icon"][data-db-bridge]')) return;
+    var link = document.createElement('link');
+    link.rel = 'icon';
+    link.type = 'image/svg+xml';
+    link.href = '/favicon.svg';
+    link.setAttribute('data-db-bridge', '');
+    document.head.appendChild(link);
+  }
+
   function applyProductionView() {
+    setTabIcon();
     watchSampleText();
     if (!document.getElementById('db-bridge-style')) {
       var style = document.createElement('style');
