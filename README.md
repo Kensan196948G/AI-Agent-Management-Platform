@@ -111,6 +111,7 @@ pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
 - MCPゲートウェイ・実行基盤・脆弱性調査・外部通知は未実装です（`docs/backlog.md`）。
 - 本番環境の変更は行いません。Previewは架空データ専用です。
 - GitHub Actions はローカルポリシー（`.github/workflows` の書込禁止）により未設定です。
+- OpenDesign は `http://127.0.0.1:5173` で起動できます（`docs/deployment.md`）。公開TunnelはAPIが無認証のため停止しています。
 
 ## ドキュメント
 
