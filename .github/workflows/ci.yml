@@ -77,6 +77,23 @@ jobs:
           createdb agenthub_restore
           pg_restore --no-owner -d agenthub_restore "$dump"
           DATABASE_URL=postgres://ci@127.0.0.1:5432/agenthub_restore pnpm db:verify
+      - name: PC外への複製（age で暗号化 → 送り先 → 取り直して復号・照合）と稼働確認スクリプト
+        run: |
+          shellcheck scripts/ops/offsite-backup.sh scripts/ops/healthcheck.sh
+          command -v age || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends age; }
+          k="$RUNNER_TEMP/age"; mkdir -p "$k"
+          age-keygen -o "$k/key.txt" 2>/dev/null; age-keygen -y "$k/key.txt" >"$k/recipient.txt"
+          export AGENTHUB_BACKUP_DB=agenthub_ci AGENTHUB_BACKUP_DIR="$RUNNER_TEMP/backups" \
+            AGENTHUB_AGE_RECIPIENT_FILE="$k/recipient.txt" AGENTHUB_AGE_IDENTITY_FILE="$k/key.txt" \
+            AGENTHUB_OFFSITE_TARGET="dir:$RUNNER_TEMP/offsite" AGENTHUB_OFFSITE_STATE="$RUNNER_TEMP/offsite.json"
+          bash scripts/ops/offsite-backup.sh
+          bash scripts/ops/offsite-backup.sh | grep -q "offsite skip"
+          enc=$(find "$RUNNER_TEMP/offsite" -name 'agenthub_ci-2*.dump.age')
+          src=$(find "$AGENTHUB_BACKUP_DIR" -name 'agenthub_ci-2*.dump')
+          age -d -i "$k/key.txt" "$enc" | cmp - "$src"
+          # 別の鍵では復号できない
+          age-keygen -o "$k/other.txt" 2>/dev/null
+          if age -d -i "$k/other.txt" "$enc" >/dev/null 2>&1; then echo "decrypted with a wrong key"; exit 1; fi
       - name: 主WebUI × DBブリッジ E2E
         run: |
           pnpm --filter @agenthub/web exec playwright install --with-deps chromium

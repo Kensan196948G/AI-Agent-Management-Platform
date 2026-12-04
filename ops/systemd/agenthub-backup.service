@@ -3,6 +3,8 @@
 # 本番API・Tunnel の自動起動ではない（それらは手動起動のまま）。
 [Unit]
 Description=Agent Hub production DB backup
+# 成功したら暗号化して PC の外へ複製する
+OnSuccess=agenthub-offsite.service
 
 [Service]
 Type=oneshot

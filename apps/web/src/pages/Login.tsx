@@ -4,6 +4,17 @@ import { ROLE_DESCRIPTION, ROLE_LABEL, type Role } from '@agenthub/shared';
 import { api, ApiError, type DemoUser } from '../api';
 import { useAuth } from '../auth';
 
+const OUTAGE_MESSAGE = '現在、サーバーが停止しています。復旧すると自動で再開します。しばらくしてから再読み込みしてください。';
+/** 停止中に、復旧したかを確かめる間隔。 */
+const OUTAGE_RETRY_MS = 30_000;
+
+/** API に届かなかった（Worker の UPSTREAM 応答、中継のエラー、通信の失敗）か。 */
+function isOutage(err: unknown): boolean {
+  if (err instanceof ApiError) return err.code === 'UPSTREAM' || [502, 503, 504, 530].includes(err.status);
+  // ApiError 以外は fetch 自体の失敗（ネットワーク断・接続拒否）。
+  return true;
+}
+
 export function LoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
@@ -17,16 +28,37 @@ export function LoginPage() {
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [outage, setOutage] = useState(false);
 
   useEffect(() => {
-    api
-      .demoUsers()
-      .then((result) => {
-        setDemoUsers(result.users);
-        setDemo(result.demo === true);
-        setHint(result.hint ?? '');
-      })
-      .catch((err: Error) => setError(err.message));
+    let cancelled = false;
+    let timer: number | undefined;
+    const load = () => {
+      api
+        .demoUsers()
+        .then((result) => {
+          if (cancelled) return;
+          setOutage(false);
+          setDemoUsers(result.users);
+          setDemo(result.demo === true);
+          setHint(result.hint ?? '');
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          if (isOutage(err)) {
+            // サーバー停止中は案内を出し、間隔をあけて復旧を確かめる（復旧したら案内を消して続ける）。
+            setOutage(true);
+            timer = window.setTimeout(load, OUTAGE_RETRY_MS);
+            return;
+          }
+          setError(err instanceof Error ? err.message : String(err));
+        });
+    };
+    load();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   /** 主WebUI（/）から来た場合は、ログイン後に主WebUIへ戻す。戻り先は固定値だけを受け付ける。 */
@@ -48,7 +80,8 @@ export function LoginPage() {
       await login(selected, pin);
       goNext();
     } catch (err) {
-      if (err instanceof ApiError) setError(err.message);
+      if (isOutage(err)) setError(OUTAGE_MESSAGE);
+      else if (err instanceof ApiError) setError(err.message);
       else setError('ログインに失敗しました。通信状態を確認してください。');
     } finally {
       setBusy(false);
@@ -91,6 +124,12 @@ export function LoginPage() {
             <h2>ログイン</h2>
             {demo === true ? <span className="badge amber">DEMO</span> : null}
           </div>
+          {outage ? (
+            <div className="alert warn" role="alert" aria-live="assertive" data-testid="outage">
+              <span className="ico" aria-hidden="true">!</span>
+              <span>{OUTAGE_MESSAGE}</span>
+            </div>
+          ) : null}
           {demo === true ? (
             <p className="small muted">
               ロールを選び、デモ用PINを入力してください。PINは全ユーザー共通で <b>1234</b> です（架空の利用者・架空のデータ）。
@@ -126,7 +165,7 @@ export function LoginPage() {
                 </button>
               );
             })}
-            {demoUsers.length === 0 && !error ? <div className="loading-line"><span className="spinner" /> 利用者を読み込み中...</div> : null}
+            {demoUsers.length === 0 && !error && !outage ? <div className="loading-line"><span className="spinner" /> 利用者を読み込み中...</div> : null}
           </div>
 
           {demoUsers.length > 0 ? (

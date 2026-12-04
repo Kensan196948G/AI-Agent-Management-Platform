@@ -166,7 +166,29 @@ cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --
 - 復元は、必ず別の DB へ戻して確かめてから入れ替える。`createdb <別DB>` → `pg_restore --no-owner -d <別DB> <ファイル>` → `PGDATABASE=<別DB> pnpm db:verify`。
 - この PC には PostgreSQL のクライアントが複数の版ある。取得はサービスで `PGCLUSTER=16/main`（本番DBの版）に固定している。復元も同じく `PGCLUSTER=16/main` を付けて実行する（取得より古い版の `pg_restore` では読めない）。
 - 止め方: `systemctl --user disable --now agenthub-backup.timer`。
-- このバックアップは同じ PC のディスクに置く。ディスク故障に備えるには、別の場所への複製が別途必要（残課題）。
+- バックアップが成功すると、続けて PC の外へ複製する（次節）。
+
+### PC の外への複製（毎日、バックアップの直後）
+
+| 項目 | 値 |
+| --- | --- |
+| スクリプト | `scripts/ops/offsite-backup.sh`（最新のバックアップを age で暗号化 → R2 へ送る → 取り直して SHA-256 を照合。秘密鍵があれば復号して元と一致するかも確かめる。同じ物は送り直さない） |
+| 実行 | `agenthub-offsite.service`（`agenthub-backup.service` の成功時に起動。`OnSuccess`） |
+| 送り先 | Cloudflare R2 バケット `agenthub-prod-backups`（非公開。r2.dev とカスタムドメインは無効、場所 APAC） |
+| 保持 | バケットのライフサイクル規則 `expire-14d`（14日で削除。途中で止まったアップロードは1日で破棄） |
+| 認証 | Wrangler のログイン（OAuth）を使う。R2 用の新しい認証情報は作っていない。ログインが切れると失敗し、稼働確認で検出される |
+| 暗号化の鍵 | 公開鍵 `~/.config/agenthub/backup-age-recipient.txt`、秘密鍵 `~/.config/agenthub/backup-age-key.txt`（600）。秘密鍵の控えを管理者が PC の外で保管する（PC を失ったときの復号に必要） |
+| 記録 | `~/.local/state/agenthub/offsite.json`（最後に送った物・SHA-256） |
+
+PC の外からの復元: R2 から `.dump.age` を取得 → `age -d -i <秘密鍵> -o <ファイル>.dump <ファイル>.dump.age` → 前節の手順で別DBへ復元して確かめる。
+
+### 稼働確認（5分ごと）と停止中の案内
+
+- `agenthub-healthcheck.timer`（起動3分後から5分ごと）で `scripts/ops/healthcheck.sh` を実行する。確かめるのは、本番API の health（production・DB 接続）、API と Tunnel のサービス、バックアップと PC 外への複製が26時間以内にあること。
+- API のサービスが再起動の上限で止まっていたら、1回だけ起こし直す。
+- 結果は `~/.local/state/agenthub/healthcheck.json`。API の停止と復旧の切り替わりは `availability.log` に時刻付きで残る。問題があるとサービスが失敗になり、`systemctl --user status agenthub-healthcheck` で見える。
+- API に届かないとき、Worker は `503`（`code: UPSTREAM`）を返し、主WebUI の上部に「現在、サーバーが停止しています。復旧すると自動で再開します」と表示する。復旧すると表示は消える。
+- PC の電源・ネットワークが止まっている間は、この稼働確認も止まる（PC の外からの監視・通知はない）。
 
 ## 注意・制約
 
