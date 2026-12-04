@@ -1,0 +1,63 @@
+# セキュリティ確認（MVP）
+
+最終更新: 2026-12-04
+対象: `feat/mvp-agent-hub` のAPI・DB・Preview構成（WebUI実装前）
+
+## 1. 資産と公開範囲
+
+| 資産 | 保存場所 | 公開範囲 |
+| --- | --- | --- |
+| 架空の利用者・PINハッシュ | `app_users`（ローカルPostgreSQL） | 非公開 |
+| セッション | `sessions`（トークンはSHA-256） | Cookie（HttpOnly / SameSite=Lax） |
+| 貸出鍵 | `leases`（SHA-256と先頭12文字のみ） | 平文は発行レスポンスの一度だけ |
+| 監査ログ | `audit_logs`（ハッシュ鎖） | 管理者・監査・セキュリティのみ |
+| API | Cloudflare Tunnel `agenthub-api-mvp` | 公開URL（実データなし） |
+| Web | Cloudflare Pages / Tunnel | 公開URL（実データなし） |
+| Tunnel資格情報・DB接続情報 | `~/.cloudflared`、環境変数 | リポジトリ外 |
+
+実データ・個人情報・秘密情報は投入していない。利用者は架空（PINはデモ値）。
+
+## 2. 実装した統制
+
+| 統制 | 実装 | 検証 |
+| --- | --- | --- |
+| 認証 | PIN（4桁）をscrypt（salt付き）で保存。セッションは32バイト乱数のSHA-256のみDB保存 | `api.test.ts` 認証、E2E login |
+| セッション | HttpOnly / SameSite=Lax / Path=/ / 12時間TTL。期限切れはログイン時に削除 | コード、E2E Cookie |
+| 認可 | 6ロールの権限表を共有契約に定義。APIでロール・作成者・段階担当を検査 | 37件のテスト、E2E |
+| 職務分離 | 提出者本人は審査不可。段階の担当ロールのみ判断可。L4は同一ロール2回不可 | `api.test.ts` |
+| CSRF | 状態変更リクエストの `Origin` を許可リストで検査（Cookie認証のため） | 新規テスト（evil.example→403） |
+| 入力検証 | zodで型・長さ・列挙を検証。本文上限512KB | バリデーションテスト |
+| 秘密情報 | 指示文・禁止事項の秘密情報を提出時に検出して拒否 | ドメインテスト、APIテスト |
+| 貸出鍵 | `ahk_` + 24バイト乱数。DBはハッシュのみ。一度だけ返却 | E2E「key hashed, not plaintext」 |
+| 監査 | 追記専用＋SHA-256ハッシュ鎖。改ざん検知API | 改ざんテスト、E2E valid=true |
+| 失敗ログイン | `auth.login_failed` を監査記録（PINは記録しない） | 新規テスト |
+| エラー | 4xxは元のステータスで返し、内部例外は500＋汎用メッセージ。秘密情報を出さない | テスト |
+| ヘッダー | `x-content-type-options`, `x-frame-options`, `referrer-policy`, `cache-control: no-store` | 新規テスト |
+| CORS | 許可Originのみ（`CORS_ORIGINS` / `CORS_ORIGIN_SUFFIX`） | コード |
+| レート制限 | ログイン10回/分（テスト環境は緩和） | コード |
+| DB公開 | PostgreSQLは外部公開しない。TunnelはAPIのみ | 構成 |
+
+## 3. 未解決・残存リスク
+
+| リスク | 影響 | 対応 |
+| --- | --- | --- |
+| デモ認証（PIN 4桁・共通値） | なりすまし可能。ただし架空データのみ | 本番前にEntra IDへ置換（Backlog P1） |
+| Previewが公開URL | 誰でもデモ操作できる | Cloudflare Accessの追加を承認後に実施（P1） |
+| 実行基盤・MCPゲートウェイ未実装 | 実際のエージェント操作は統制されない | MVPの範囲外。設計のみ（P1） |
+| サンドボックステストがルール判定 | LLMの危険挙動を検出しない | UI/APIに明記。実LLM評価は将来 |
+| GitHub Actions未設定 | 自動CIがない | ローカル検証＋PR証跡。ポリシー上の制約 |
+| （解消済み）依存の脆弱性 | zod 3.24のhigh（GHSA-mrhx-c7xc-m3w5） | zod 4.6.7へ更新し `pnpm audit --prod` が0件であることを確認 |
+| バックアップ未自動化 | 障害時に復旧が手動 | pg_dump手順を文書化（P3） |
+
+## 4. 秘密情報の扱い
+
+- リポジトリに `.env`・Tunnel資格情報・トークンを含めない（`.gitignore` 済み）。
+- `.env.example` はキー名と用途のみ。
+- 監査ログ・テスト・PR本文にPINや鍵の平文を含めない（テストで確認）。
+- Cloudflare Tunnelの資格情報は `~/.cloudflared`（600）に置き、リポジトリへコピーしない。
+
+## 5. 参照した検証
+
+- `pnpm test` 37件（`docs/test.md`）
+- `docs/verification/2026-12-04-preview-api-e2e.md`（Cloudflare Tunnel経由 19/19 PASS）
+- `pnpm db:verify`（監査鎖 valid）

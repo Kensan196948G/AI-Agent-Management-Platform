@@ -1,0 +1,1699 @@
+<!DOCTYPE html>
+<html lang="ja" data-pref="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIエージェント統合管理基盤（Agent Hub）企画構想案 V1.1</title>
+<meta name="theme-color" content="#0f1b2d">
+<style>
+:root{
+  --bg:#f5f7fb;--bg2:#eef2f8;--card:#ffffff;--line:#dde4ef;--fg:#0f172a;--mut:#5b6b82;
+  --blue:#2563eb;--teal:#0d9488;--amber:#d97706;--red:#dc2626;--green:#16a34a;--violet:#7c3aed;--cyan:#0891b2;
+  --a-bg:#f4f7fb;--a-bg2:#eef2f7;--a-card:#ffffff;--a-line:#dbe3ee;--a-fg:#0f172a;--a-mut:#64748b;
+  --shadow:0 10px 30px rgba(15,23,42,.08);
+  --font:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif;
+}
+[data-theme=dark]{
+  --bg:#0a1120;--bg2:#0f1a2e;--card:#111c31;--line:#22314b;--fg:#e5ecf6;--mut:#93a3bb;
+  --a-bg:#0b1220;--a-bg2:#111a2c;--a-card:#131d31;--a-line:#24324a;--a-fg:#e2e8f0;--a-mut:#8a9bb5;
+  --shadow:0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15.5px;line-height:1.85;-webkit-font-smoothing:antialiased}
+.theme-anim,.theme-anim *{transition:background-color .3s,color .3s,border-color .3s!important}
+a{color:var(--blue)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px}
+.ic{width:1.15em;height:1.15em;vertical-align:-.2em;flex:none}
+svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* header */
+header.top{position:sticky;top:0;z-index:50;background:rgba(15,27,45,.92);backdrop-filter:blur(8px);color:#dbe6f6}
+header.top .wrap{display:flex;align-items:center;gap:14px;height:54px}
+header.top .brand{display:flex;align-items:center;gap:10px;font-weight:700;color:#fff;font-size:15px;white-space:nowrap}
+header.top .brand .ic{width:24px;height:24px;color:#60a5fa;animation:spin 18s linear infinite}
+header.top nav{flex:1;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+header.top nav a{color:#b8c7dd;text-decoration:none;font-size:13px;padding:5px 10px;border-radius:8px;white-space:nowrap}
+header.top nav a:hover,header.top nav a.on{background:rgba(96,165,250,.18);color:#fff}
+.tbtn{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);color:#fff;border-radius:9px;padding:5px 10px;cursor:pointer;display:flex;gap:6px;align-items:center;font:inherit;font-size:12.5px}
+.progress{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,#3b82f6,#22d3ee);width:0}
+
+/* hero */
+.hero{position:relative;overflow:hidden;background:radial-gradient(1200px 500px at 85% -10%,rgba(59,130,246,.35),transparent 60%),radial-gradient(800px 400px at 0% 110%,rgba(13,148,136,.35),transparent 60%),linear-gradient(160deg,#0b1528,#10213d 55%,#0c2a33);color:#e6eefb}
+.hero .wrap{display:grid;grid-template-columns:1.1fr 1fr;gap:30px;align-items:center;padding:56px 22px 60px}
+.hero .kick{display:inline-flex;gap:8px;align-items:center;background:rgba(96,165,250,.15);border:1px solid rgba(96,165,250,.35);color:#bfdbfe;border-radius:999px;padding:4px 14px;font-size:13px}
+.hero h1{font-size:40px;line-height:1.3;margin:16px 0 6px;letter-spacing:.01em}
+.hero h1 small{display:block;font-size:16.5px;color:#93c5fd;font-weight:600;margin-top:8px}
+.hero p.lead{font-size:16.5px;color:#cbd8ec;margin:16px 0 22px}
+.hero .meta{display:flex;flex-wrap:wrap;gap:8px}
+.hero .meta span{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:3px 10px;font-size:12.5px;color:#cfdcf0}
+.hero .verbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.hero .verbs b{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);font-size:14px;animation:glow 6s ease-in-out infinite}
+.hero .verbs b:nth-child(2){animation-delay:1s}.hero .verbs b:nth-child(3){animation-delay:2s}.hero .verbs b:nth-child(4){animation-delay:3s}.hero .verbs b:nth-child(5){animation-delay:4s}.hero .verbs b:nth-child(6){animation-delay:5s}
+.hero svg.hubsvg{width:100%;height:auto;max-height:460px}
+.spin{transform-box:fill-box;transform-origin:center;animation:spin 30s linear infinite}
+.spin.r{animation-direction:reverse;animation-duration:44s}
+.sweep{transform-origin:260px 210px;animation:spin 6s linear infinite}
+.flowline{stroke-dasharray:6 7;animation:dash 1.4s linear infinite}
+.node circle.bgc{transition:.3s}
+.hubcore{animation:breath 4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+
+/* sections */
+section.sec{padding:56px 0 18px}
+.sec h2{display:flex;align-items:center;gap:12px;font-size:27px;margin:0 0 6px;line-height:1.35}
+.sec h2 .no{display:inline-grid;place-items:center;min-width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,var(--blue),#06b6d4);color:#fff;font-size:17px;box-shadow:0 6px 18px rgba(37,99,235,.35)}
+.sec h2 .ic{width:28px;height:28px;color:var(--blue)}
+.intro{color:var(--mut);margin:4px 0 22px;max-width:900px}
+h3{font-size:19px;margin:28px 0 10px;display:flex;align-items:center;gap:8px}
+h3 .ic{color:var(--teal)}
+h4{margin:0 0 6px;font-size:16px;display:flex;align-items:center;gap:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+.small{font-size:14px}.sub{color:var(--mut)}
+ul.dots{margin:6px 0 0;padding-left:1.2em}ul.dots li{margin:3px 0}
+.note{background:linear-gradient(90deg,rgba(37,99,235,.08),transparent);border-left:4px solid var(--blue);padding:12px 16px;border-radius:10px;margin:16px 0;font-size:14.5px}
+.note.warn{background:linear-gradient(90deg,rgba(217,119,6,.10),transparent);border-color:var(--amber)}
+.note.red{background:linear-gradient(90deg,rgba(220,38,38,.09),transparent);border-color:var(--red)}
+.icbox{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;color:#fff;background:var(--c,var(--blue));box-shadow:0 6px 16px color-mix(in srgb,var(--c,var(--blue)) 40%,transparent);flex:none}
+.icbox .ic{width:24px;height:24px}
+.ch{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+.ch b{font-size:16.5px}
+.tag{display:inline-block;font-size:12px;border-radius:999px;padding:1px 10px;background:var(--bg2);border:1px solid var(--line);color:var(--mut);margin:2px 4px 2px 0}
+table.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.tbl th{background:var(--bg2);text-align:left;padding:10px 12px;font-weight:700;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tr:hover td{background:color-mix(in srgb,var(--blue) 4%,transparent)}
+.lv{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 8px;color:#fff;white-space:nowrap}
+.lv0{background:#64748b}.lv1{background:#0d9488}.lv2{background:#2563eb}.lv3{background:#d97706}.lv4{background:#dc2626}
+.toc{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:-34px;position:relative;z-index:3}
+.toc a{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 12px;color:var(--fg);text-decoration:none;font-size:13.5px;box-shadow:var(--shadow);transition:transform .2s,border-color .2s}
+.toc a:hover{transform:translateY(-3px);border-color:var(--blue)}
+.toc a i{font-style:normal;font-weight:700;color:var(--blue);min-width:22px}
+
+/* reveal */
+.rv{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s ease}
+.rv.in{opacity:1;transform:none}
+.rv.d1{transition-delay:.08s}.rv.d2{transition-delay:.16s}.rv.d3{transition-delay:.24s}.rv.d4{transition-delay:.32s}.rv.d5{transition-delay:.4s}.rv.d6{transition-delay:.48s}
+
+/* problem cards */
+.prob .card{position:relative;overflow:hidden}
+.prob .card::after{content:"";position:absolute;right:-30px;top:-30px;width:90px;height:90px;border-radius:50%;background:var(--c);opacity:.08}
+.ba{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center}
+.ba .card{padding:12px}
+.ba svg{width:100%;height:auto}
+.ba .arrow{font-size:30px;color:var(--blue);animation:nudge 1.6s ease-in-out infinite}
+.jit{animation:jit 2.2s ease-in-out infinite}
+.jit.b{animation-delay:-.7s}.jit.c{animation-delay:-1.4s}
+.blink{animation:blinkop 1.4s ease-in-out infinite}
+
+/* verbs flow */
+.vflow{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;position:relative}
+.vflow .v{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;text-align:center;position:relative;animation:vlit 10s infinite;box-shadow:var(--shadow)}
+.vflow .v:nth-child(2){animation-delay:2s}.vflow .v:nth-child(3){animation-delay:4s}.vflow .v:nth-child(4){animation-delay:6s}.vflow .v:nth-child(5){animation-delay:8s}
+.vflow .v .icbox{margin:0 auto 8px;width:54px;height:54px}
+.vflow .v b{display:block;font-size:20px}
+.vflow .v small{color:var(--mut);font-size:13px;display:block;line-height:1.6}
+.vflow .v:not(:last-child)::after{content:"";position:absolute;right:-12px;top:50%;width:12px;height:2px;background:var(--blue)}
+.guard{margin-top:14px;border-radius:16px;padding:14px 18px;background:linear-gradient(90deg,rgba(124,58,237,.12),rgba(8,145,178,.12));border:1px dashed var(--violet);display:flex;gap:14px;align-items:center}
+
+/* architecture */
+.arch svg{width:100%;height:auto}
+.arch text{font-family:var(--font)}
+.arch .bx{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.arch .t1{font-size:15px;font-weight:700;fill:var(--fg)}
+.arch .t2{font-size:12px;fill:var(--mut)}
+.arch .fl{stroke:var(--blue);stroke-width:2.2;fill:none;stroke-dasharray:6 6;animation:dash 1.2s linear infinite}
+.arch .fl.g{stroke:var(--teal)}.arch .fl.v{stroke:var(--violet)}
+.pkt{fill:#22d3ee}
+
+/* lifecycle */
+.life{position:relative;display:grid;grid-template-columns:repeat(7,1fr);gap:8px;padding-top:6px}
+.life .trk{position:absolute;left:7%;right:7%;top:38px;height:4px;background:var(--line);border-radius:4px;overflow:hidden}
+.life .trk i{position:absolute;left:0;top:0;bottom:0;width:30%;background:linear-gradient(90deg,transparent,#3b82f6,#22d3ee);animation:runner 14s linear infinite}
+.life .st{text-align:center;position:relative;z-index:1}
+.life .st .icbox{margin:0 auto;width:62px;height:62px;border-radius:50%;border:4px solid var(--bg);animation:stlit 14s infinite}
+.life .st b{display:block;margin-top:8px;font-size:15px}
+.life .st small{display:block;color:var(--mut);font-size:12.5px;line-height:1.55}
+.life .st:nth-child(3) .icbox{animation-delay:2s}.life .st:nth-child(4) .icbox{animation-delay:4s}.life .st:nth-child(5) .icbox{animation-delay:6s}.life .st:nth-child(6) .icbox{animation-delay:8s}.life .st:nth-child(7) .icbox{animation-delay:10s}.life .st:nth-child(8) .icbox{animation-delay:12s}
+
+/* risk meter */
+.rmeter{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:6px 0 16px}
+.rmeter div{height:14px;border-radius:7px;transform-origin:left;animation:grow 1.2s ease both}
+.rmeter div:nth-child(2){animation-delay:.15s}.rmeter div:nth-child(3){animation-delay:.3s}.rmeter div:nth-child(4){animation-delay:.45s}.rmeter div:nth-child(5){animation-delay:.6s}
+
+/* security */
+.targets{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.tg{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
+.tg .icbox{width:38px;height:38px;border-radius:10px}
+.tg.out{opacity:.75;border-style:dashed;position:relative}
+.tg.out b::after{content:"対象外";margin-left:6px;font-size:11px;background:var(--red);color:#fff;border-radius:6px;padding:0 6px;vertical-align:1px}
+.tg.out .icbox{background:#94a3b8}
+.secag{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.secag .card{position:relative}
+.secag .card .id{position:absolute;right:14px;top:14px;font-size:12px;color:var(--mut);font-weight:700}
+.secag .sleep{border-style:dashed}
+.secag .sleep .icbox{animation:breath 3s ease-in-out infinite}
+.pipe{display:flex;flex-wrap:wrap;gap:10px;counter-reset:p}
+.pipe .ps{flex:1 1 calc(33.3% - 10px);min-width:220px;display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;animation:pslit 18s infinite;position:relative}
+.pipe .ps .n{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--bg2);font-weight:700;font-size:13px;flex:none}
+.pipe .ps.h{border-color:var(--amber)}
+.pipe .ps.h .n{background:var(--amber);color:#fff}
+.formula{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14.5px}
+.formula span{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 12px;display:inline-flex;gap:6px;align-items:center}
+.formula em{font-style:normal;font-weight:700;color:var(--blue);font-size:18px}
+.formula .res{background:linear-gradient(135deg,var(--red),var(--amber));color:#fff;border:0;font-weight:700}
+.radarbig{width:180px;height:180px;flex:none}
+.radarbig .sw{transform-origin:90px 90px;animation:spin 4s linear infinite}
+.radarbig .bp{animation:blip 4s infinite}
+.radarbig .bp:nth-of-type(2){animation-delay:1.1s}.radarbig .bp:nth-of-type(3){animation-delay:2.3s}.radarbig .bp:nth-of-type(4){animation-delay:3.1s}
+
+/* screens */
+.scrlist td:first-child{font-weight:700;color:var(--blue);white-space:nowrap}
+.demo{display:grid;grid-template-columns:300px 1fr;gap:20px;margin:26px 0;align-items:start}
+.demo .side .ch b{font-size:18px}
+.demo .side h5{margin:12px 0 4px;font-size:13.5px;color:var(--mut);display:flex;gap:6px;align-items:center}
+.demo .side ul{margin:0;padding-left:1.2em;font-size:14px}
+.demo .side ul li{margin:2px 0}
+.demo .side .sno{font-size:12px;font-weight:700;color:var(--blue);letter-spacing:.06em}
+
+/* player */
+.player{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#0b1220;box-shadow:0 18px 44px rgba(2,6,23,.25)}
+.stage{position:relative;aspect-ratio:16/9;overflow:hidden;background:#0b1220}
+.scaler{position:absolute;left:0;top:0;width:960px;height:540px;transform-origin:0 0}
+.cap{position:absolute;left:50%;bottom:16px;transform:translate(-50%,10px);background:rgba(15,23,42,.88);color:#fff;padding:7px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .35s,transform .35s;max-width:92%;text-align:center;z-index:30;pointer-events:none;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.cap.on{opacity:1;transform:translate(-50%,0)}
+.bigplay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(2,6,23,.35);z-index:31;cursor:pointer;transition:opacity .3s;border:0;padding:0;width:100%}
+.bigplay span{width:72px;height:72px;border-radius:50%;background:rgba(37,99,235,.94);display:grid;place-items:center;color:#fff;animation:pulse 2s infinite}
+.bigplay span .ic{width:30px;height:30px;margin-left:4px}
+.player.playing .bigplay{opacity:0;pointer-events:none}
+.ctrl{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#0f172a;color:#cbd5e1;font-size:12.5px}
+.ctrl button{background:none;border:0;color:#fff;cursor:pointer;display:grid;place-items:center;width:30px;height:30px;border-radius:7px;padding:0}
+.ctrl button:hover{background:#1e293b}
+.ctrl button .ic{width:16px;height:16px}
+.track{flex:1;height:6px;background:#334155;border-radius:4px;position:relative;cursor:pointer}
+.track i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#3b82f6,#22d3ee);border-radius:4px;width:0}
+.track b{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#fff;left:0;box-shadow:0 0 0 3px rgba(59,130,246,.4)}
+.ctrl .tm{font-variant-numeric:tabular-nums;min-width:84px;text-align:right}
+.ctrl .lb{background:#1e293b;border-radius:6px;padding:2px 8px;font-size:11px;color:#93c5fd;white-space:nowrap}
+
+/* ===== mock app ===== */
+.app{position:relative;width:960px;height:540px;background:var(--a-bg);color:var(--a-fg);font-size:12px;line-height:1.5;display:grid;grid-template-columns:168px 1fr;grid-template-rows:44px 1fr;overflow:hidden;font-family:var(--font);text-align:left}
+.app svg.ic{width:15px;height:15px}
+.a-side{grid-row:1/3;background:#0f1b2d;color:#c2d0e6;padding:12px 8px}
+.a-logo{display:flex;gap:8px;align-items:center;font-weight:700;color:#fff;font-size:14px;padding:4px 8px 14px}
+.a-logo svg.ic{width:20px;height:20px;color:#60a5fa}
+.a-nav{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;margin:2px 0;font-size:12px}
+.a-nav.on{background:linear-gradient(90deg,#2563eb,#3b82f6);color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.4)}
+.a-nav.kill svg{color:#f87171}
+.a-top{display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--a-line);background:var(--a-card)}
+.a-crumb{flex:1;color:var(--a-mut)}.a-crumb b{color:var(--a-fg)}
+.a-search{display:flex;gap:6px;align-items:center;border:1px solid var(--a-line);border-radius:8px;padding:3px 10px;width:190px;color:var(--a-mut)}
+.a-bell{position:relative;display:grid;place-items:center}
+.a-bell i{position:absolute;top:-7px;right:-9px;background:#ef4444;color:#fff;font-style:normal;font-size:10px;border-radius:8px;padding:0 5px;line-height:15px}
+.a-user{width:26px;height:26px;border-radius:50%;background:#0d9488;color:#fff;display:grid;place-items:center;font-weight:700}
+.a-main{position:relative;padding:12px 16px;overflow:hidden}
+.a-h{font-size:15px;font-weight:700;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.a-h svg.ic{width:18px;height:18px;color:#2563eb}
+.a-sub{font-size:11.5px;color:var(--a-mut);font-weight:400;margin-left:6px}
+.a-sub.live i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ef4444;margin-right:5px;animation:blinkop 1s infinite}
+.a-card{background:var(--a-card);border:1px solid var(--a-line);border-radius:10px;padding:10px 12px}
+.a-row{display:flex;gap:10px}
+.ct{font-weight:700;font-size:12px;margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.a-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid var(--a-line);background:var(--a-card);font-weight:600;font-size:12px;transition:transform .15s,box-shadow .2s;white-space:nowrap}
+.a-btn.pri{background:#2563eb;color:#fff;border-color:#2563eb}
+.a-btn.dan{background:#dc2626;color:#fff;border-color:#dc2626}
+.press{transform:scale(.93)!important;box-shadow:0 0 0 5px rgba(37,99,235,.3)!important}
+.a-input{border:1px solid var(--a-line);border-radius:8px;padding:5px 10px;min-height:29px;background:var(--a-bg2)}
+.a-input:empty::before{content:attr(data-ph);color:var(--a-mut)}
+.typing::after{content:"";display:inline-block;width:1.5px;height:13px;background:#2563eb;margin-left:1px;vertical-align:-2px;animation:blinkop .8s steps(1) infinite}
+.app .lv{font-size:10.5px;padding:0 6px}
+.a-drawer{position:absolute;top:0;right:0;bottom:0;width:340px;background:var(--a-card);border-left:1px solid var(--a-line);box-shadow:-12px 0 30px rgba(0,0,0,.14);transform:translateX(105%);transition:transform .45s cubic-bezier(.2,.8,.2,1);padding:14px;z-index:5}
+.a-drawer.open{transform:none}
+.dh{font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:7px;margin-bottom:10px;flex-wrap:wrap}
+.dh .sub{font-weight:400;font-size:11px;color:var(--a-mut);width:100%}
+dl.dl{display:grid;grid-template-columns:72px 1fr;gap:6px 8px;margin:0 0 12px;font-size:11.5px}
+dl.dl dt{color:var(--a-mut)}dl.dl dd{margin:0}
+.a-modal-bg{position:absolute;inset:0;background:rgba(15,23,42,.5);display:none;place-items:center;z-index:8}
+.a-modal-bg.open{display:grid;animation:fade .25s both}
+.a-modal{background:var(--a-card);border-radius:12px;padding:16px;width:400px;box-shadow:0 20px 50px rgba(0,0,0,.35);animation:pop .3s both}
+.a-modal.rep{width:520px}
+.a-toast{position:absolute;left:50%;bottom:78px;transform:translate(-50%,30px);opacity:0;background:#0f172a;color:#fff;padding:8px 14px;border-radius:10px;font-size:12px;transition:all .35s;z-index:9;display:flex;gap:8px;align-items:center;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.a-toast.on{opacity:1;transform:translate(-50%,0)}
+.a-toast svg.ic{color:#4ade80}
+.a-cursor{position:absolute;left:0;top:0;width:22px;height:22px;z-index:20;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+.a-rip{position:absolute;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;border:3px solid #3b82f6;z-index:19;pointer-events:none;animation:rip .6s ease-out forwards}
+.hide{display:none!important}
+.app .fx{animation:slidein .45s both}
+.hl{box-shadow:0 0 0 3px rgba(245,158,11,.6);border-radius:6px;transition:box-shadow .3s}
+.dim{opacity:.15;filter:grayscale(1);transition:.45s}
+.sel{outline:2px solid #2563eb;outline-offset:-1px;background:rgba(37,99,235,.08)!important}
+.chk{width:16px;height:16px;border:1.5px solid var(--a-mut);border-radius:4px;display:inline-grid;place-items:center;flex:none;transition:.2s}
+.chk.on{background:#16a34a;border-color:#16a34a}
+.chk.on::after{content:"✓";color:#fff;font-size:11px;font-weight:700;line-height:1}
+.a-bar{height:8px;background:var(--a-bg2);border-radius:6px;overflow:hidden;flex:1}
+.a-bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2563eb,#06b6d4);border-radius:6px}
+.nt{color:var(--a-mut);font-size:11.5px;margin:8px 0}
+.fl{font-size:11px;color:var(--a-mut);margin:8px 0 3px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--a-line);border-radius:999px;padding:3px 10px;font-size:11.5px;background:var(--a-card);position:relative}
+.chip.on{background:rgba(37,99,235,.1);border-color:#2563eb;color:#2563eb;font-weight:600}
+.chip.off{background:repeating-linear-gradient(45deg,var(--a-bg2),var(--a-bg2) 6px,transparent 6px,transparent 12px);color:var(--a-mut);text-decoration:line-through}
+.ci{width:34px;height:34px;border-radius:9px;background:var(--c);color:#fff;display:grid;place-items:center;flex:none}
+.ci svg.ic{width:18px;height:18px}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.rb{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--a-mut);display:inline-block;position:relative;flex:none}
+.rb.on{border-color:#2563eb}.rb.on::after{content:"";position:absolute;inset:2.5px;border-radius:50%;background:#2563eb}
+.tipbox{position:absolute;top:calc(100% + 6px);left:0;background:#0f172a;color:#fff;font-size:11px;font-style:normal;padding:5px 10px;border-radius:7px;white-space:nowrap;display:none;z-index:6;text-decoration:none}
+.tip .tipbox{display:block;animation:pop .25s both}
+.shake{animation:shake .5s}
+.empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--a-mut);text-align:center}
+.empty svg.ic{width:28px;height:28px;display:block;margin:0 auto 6px}
+
+/* dash */
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.kpi{background:var(--a-card);border:1px solid var(--a-line);border-radius:10px;padding:8px 10px;position:relative}
+.kpi .kl{display:flex;gap:5px;align-items:center;color:var(--a-mut);font-size:11px}
+.kpi b{font-size:24px;font-weight:800;letter-spacing:.01em}
+.kpi small{color:var(--a-mut);margin-left:3px}
+.kpi.ok b{color:#16a34a}.kpi.warn b{color:#d97706}.kpi.bad b{color:#dc2626}
+.kpi.bad{background:linear-gradient(180deg,rgba(220,38,38,.06),transparent)}
+.mchart{width:100%;height:170px}
+.mchart .ln{fill:none;stroke-width:2.5;stroke-dasharray:900;stroke-dashoffset:900}
+.mchart .ln.draw{transition:stroke-dashoffset 1.8s ease;stroke-dashoffset:0}
+.lgd{margin-left:auto;font-weight:400;color:var(--a-mut);font-size:10.5px;display:flex;gap:8px;align-items:center}
+.lgd i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:3px;vertical-align:middle}
+.al{display:flex;gap:8px;align-items:flex-start;padding:7px 6px;border-bottom:1px solid var(--a-line);border-radius:6px}
+.al b{display:block;font-size:11.5px}.al small{color:var(--a-mut);font-size:10.5px}
+.al .dot{width:9px;height:9px;border-radius:50%;margin-top:4px;flex:none}
+.dot.r{background:#ef4444;box-shadow:0 0 0 0 rgba(239,68,68,.6);animation:pulse 1.6s infinite}.dot.y{background:#f59e0b}.dot.g{background:#22c55e}
+.al.newa{background:rgba(239,68,68,.07)}
+/* catalog */
+.cgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.cc{display:flex;gap:9px;background:var(--a-card);border:1px solid var(--a-line);border-radius:10px;padding:10px;transition:.4s}
+.cc b{display:block;font-size:12.5px}.cc small{color:var(--a-mut);font-size:10.5px}
+.cm{display:flex;gap:6px;align-items:center;margin-top:4px;font-size:10.5px;color:var(--a-mut)}
+/* wizard */
+.wz{display:flex;gap:6px;margin-bottom:12px}
+.ws{flex:1;display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:8px;background:var(--a-bg2);color:var(--a-mut);font-size:11.5px;transition:.3s}
+.ws i{font-style:normal;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:var(--a-line);font-size:10.5px;font-weight:700}
+.ws.on{background:rgba(37,99,235,.12);color:#2563eb;font-weight:700}.ws.on i{background:#2563eb;color:#fff}
+.ws.done{color:#16a34a}.ws.done i{background:#16a34a;color:#fff}
+.wp{animation:slidein .4s both}
+.tgr{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tc{background:var(--a-card);border:1px solid var(--a-line);border-radius:10px;padding:12px;transition:.3s}
+.tc b{display:block;margin:8px 0 2px}.tc small{color:var(--a-mut);font-size:10.5px}
+.tlist .tr{display:flex;gap:10px;align-items:center;background:var(--a-card);border:1px solid var(--a-line);border-radius:9px;padding:9px 12px;margin-bottom:6px}
+.tlist .tr b{flex:1}
+.op{font-size:10.5px;border-radius:5px;padding:0 6px;background:var(--a-bg2)}
+.meter{margin:10px 0}
+.mscale{display:flex;justify-content:space-between;font-size:10.5px;color:var(--a-mut);margin-bottom:4px}
+.mtrack{height:12px;border-radius:7px;background:linear-gradient(90deg,#64748b,#0d9488 25%,#2563eb 50%,#d97706 75%,#dc2626);position:relative;opacity:.35}
+.mtrack2{height:12px;margin-top:-12px;position:relative}
+.mtrack2 i{position:absolute;top:-5px;width:6px;height:22px;border-radius:3px;background:var(--a-fg);left:0;box-shadow:0 0 0 3px rgba(13,148,136,.4)}
+.rv2{background:rgba(13,148,136,.1);border:1px solid rgba(13,148,136,.4);border-radius:9px;padding:8px 10px;margin:8px 0}
+.ck{display:flex;gap:8px;align-items:center;padding:5px 2px;font-size:12px}
+.wf{position:absolute;right:16px;bottom:14px;display:flex;gap:8px;align-items:center}
+.badge{font-size:11px;padding:2px 10px;border-radius:999px;background:var(--a-bg2);color:var(--a-mut);font-weight:700}
+.badge.rev{background:rgba(217,119,6,.15);color:#d97706}
+/* lend */
+.qi{position:relative;border:1px solid var(--a-line);border-radius:9px;padding:8px 10px;margin-bottom:6px;background:var(--a-card)}
+.qi b{display:block;font-size:12px}.qi small{color:var(--a-mut);font-size:10.5px}
+.tagk{font-size:10px;font-weight:700;border-radius:4px;padding:0 5px;color:#fff}
+.tagk.n{background:#2563eb}.tagk.u{background:#0d9488}.tagk.c{background:#d97706}.tagk.r{background:#64748b}
+.qs{position:absolute;right:8px;top:8px;font-size:10px;color:#d97706;font-weight:700}
+.qs.ok{color:#16a34a}
+.diff{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;background:var(--a-bg2);border-radius:8px;padding:6px 10px;margin-bottom:8px}
+.diff .add{color:#16a34a}.diff .keep{color:var(--a-mut)}
+.issue{background:rgba(37,99,235,.07);border:1px solid rgba(37,99,235,.3);border-radius:9px;padding:8px 10px;margin-top:8px;animation:pop .35s both}
+.ir{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:11.5px}
+.ir span{color:var(--a-mut);width:84px}
+.ir code{font-family:ui-monospace,Menlo,Consolas,monospace;color:#2563eb;font-weight:700}
+/* policy */
+table.mt{width:100%;border-collapse:collapse;font-size:11.5px}
+.mt th{text-align:left;color:var(--a-mut);font-weight:600;padding:4px 6px;border-bottom:1px solid var(--a-line)}
+.mt td{padding:5px 6px;border-bottom:1px solid var(--a-line)}
+.rule{display:flex;gap:8px;align-items:center;border:1px solid var(--a-line);border-radius:8px;padding:6px 10px;margin-bottom:5px;font-size:11.5px}
+.rule div{flex:1}
+.sw{width:30px;height:17px;border-radius:9px;background:var(--a-line);position:relative;transition:.25s;flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:.25s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.sw.on{background:#16a34a}.sw.on::after{left:15px}
+.rg{display:flex;gap:10px;margin-bottom:8px}
+.rg div{flex:1;background:var(--a-bg2);border-radius:8px;padding:6px 10px}
+.rg small{display:block;color:var(--a-mut);font-size:10.5px}
+.rg b{font-size:20px}.rg b.warn{color:#d97706}
+.hb{display:flex;align-items:center;gap:8px;font-size:11px;margin:4px 0}
+.hb span{width:96px;color:var(--a-mut)}
+.hb i{height:9px;border-radius:5px;background:linear-gradient(90deg,#f59e0b,#ef4444);width:var(--w);animation:growx 1.2s ease both}
+.hb em{font-style:normal;font-weight:700}
+/* monitor */
+.lr{display:grid;grid-template-columns:62px 112px 1fr 42px;gap:6px;padding:6px 6px;border-bottom:1px solid var(--a-line);font-size:11px;align-items:center;border-radius:6px}
+.lr.hd{color:var(--a-mut);font-weight:600}
+.rs{font-size:10px;font-weight:700;border-radius:4px;padding:0 5px;text-align:center}
+.rs.ok{background:rgba(22,163,74,.15);color:#16a34a}.rs.ng{background:rgba(220,38,38,.15);color:#dc2626}
+.lr.bad{background:rgba(220,38,38,.06)}
+.flow{display:flex;align-items:center;gap:4px;margin:6px 0 10px}
+.fn{flex:1;text-align:center;border:1px solid var(--a-line);border-radius:9px;padding:6px 2px;font-size:10.5px;transition:.35s;background:var(--a-card)}
+.fn svg.ic{display:block;margin:0 auto 2px;width:18px;height:18px}
+.fn.on{border-color:#2563eb;background:rgba(37,99,235,.08);color:#2563eb}
+.fn.stop{border-color:#dc2626;background:rgba(220,38,38,.1);color:#dc2626;animation:shake .5s}
+.fn.dim{opacity:.3}
+.fa{width:16px;height:2px;background:var(--a-line);flex:none}
+.ts{display:flex;gap:8px;align-items:center;padding:4px 2px;font-size:11.5px;animation:slidein .35s both}
+.si{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:700;flex:none;background:var(--a-bg2)}
+.si.ok{background:#16a34a;color:#fff}.si.ng{background:#dc2626;color:#fff;animation:pulse 1.4s infinite}
+.hc{display:flex;gap:10px;align-items:center;margin-top:10px;border-top:1px dashed var(--a-line);padding-top:10px}
+.chain{display:flex;gap:3px}
+.chain i{width:16px;height:10px;border:2px solid var(--a-line);border-radius:5px;transition:.3s}
+.chain.run i{animation:chainlit .4s both}
+.chain.run i:nth-child(2){animation-delay:.2s}.chain.run i:nth-child(3){animation-delay:.4s}.chain.run i:nth-child(4){animation-delay:.6s}.chain.run i:nth-child(5){animation-delay:.8s}.chain.run i:nth-child(6){animation-delay:1s}
+.x-hres{color:#16a34a;white-space:nowrap}
+.kbtn.off{background:#94a3b8;animation:none;box-shadow:none}
+/* security */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.mode{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:11.5px}
+.mode .mut{color:var(--a-mut);display:flex;gap:4px;align-items:center}
+.radarc{width:200px;display:flex;flex-direction:column;align-items:center}
+.radar{width:170px;height:170px}
+.radar .swg{transform-origin:100px 100px;opacity:0}
+.radar.run .swg{opacity:1;animation:spin 2.2s linear infinite}
+.radar .bp{opacity:0}
+.radar.run .bp{animation:blip 2.2s infinite}
+.radar.run .bp:nth-of-type(2){animation-delay:.6s}.radar.run .bp:nth-of-type(3){animation-delay:1.2s}.radar.run .bp:nth-of-type(4){animation-delay:1.7s}
+.rl{font-size:11.5px;color:var(--a-mut);font-weight:700}
+.pr{display:grid;grid-template-columns:150px 1fr 36px;gap:8px;align-items:center;margin:7px 0;font-size:11.5px}
+.pr span{display:flex;gap:5px;align-items:center}
+.pr em{font-style:normal;font-weight:700;text-align:right;font-size:11px}
+.sum{display:grid;grid-template-columns:repeat(5,1fr) auto;gap:6px;margin-top:10px;align-items:center;animation:slidein .4s both}
+.sv{border-radius:8px;padding:5px 8px;color:#fff}
+.sv small{display:block;font-size:10px;opacity:.9}.sv b{font-size:18px}
+.sv.s4{background:#dc2626}.sv.s3{background:#d97706}.sv.s2{background:#2563eb}.sv.s1{background:#64748b}.sv.s0{background:#7c3aed}
+.rr{display:flex;gap:8px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--a-line);font-size:11.5px}
+/* kill */
+.banner{display:flex;gap:8px;align-items:center;background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.5);color:#dc2626;border-radius:9px;padding:7px 12px;margin-bottom:10px;font-size:12px;animation:shake .6s both}
+.ag{display:flex;gap:10px;align-items:center}
+.ag b{display:block}.ag small{color:var(--a-mut);font-size:10.5px}
+.stt{margin-left:auto;font-size:11px;font-weight:700;color:#16a34a;display:flex;gap:5px;align-items:center}
+.stt i{width:8px;height:8px;border-radius:50%;background:#16a34a;animation:pulse 1.4s infinite}
+.stt.stopped{color:#dc2626}.stt.stopped i{background:#dc2626;animation:none}
+.spark{height:64px;margin:8px 0}
+.spark svg{width:100%;height:64px}
+.opt{display:flex;gap:8px;align-items:center;padding:4px 0;font-size:11.5px}
+.kbtn{margin-top:10px;display:flex;gap:8px;align-items:center;justify-content:center;background:#dc2626;color:#fff;font-weight:800;font-size:14px;border-radius:10px;padding:10px;box-shadow:0 0 0 0 rgba(220,38,38,.55);animation:pulse 1.8s infinite;transition:transform .15s}
+.kbtn svg.ic{width:18px;height:18px}
+.ks{display:flex;gap:8px;align-items:center;padding:7px 4px;border-bottom:1px dashed var(--a-line);font-size:12px;color:var(--a-mut);transition:.3s}
+.ks.done{color:var(--a-fg)}
+.ks.done .si{background:#16a34a;color:#fff}
+.ks.done .si::before{content:"✓"}
+.ks.done .si span{display:none}
+.kres{margin-top:10px;background:rgba(22,163,74,.1);border:1px solid rgba(22,163,74,.45);color:#16a34a;border-radius:9px;padding:8px 10px;font-weight:700;display:flex;gap:6px;align-items:center;animation:pop .35s both}
+
+/* roadmap */
+.road{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.road::before{content:"";position:absolute;left:0;right:0;top:22px;height:4px;background:var(--line);border-radius:3px}
+.road .ph{position:relative}
+.road .ph .dotp{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;background:var(--c);position:relative;z-index:1;box-shadow:0 0 0 6px var(--bg)}
+.road .ph .dotp::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--c);animation:ring 2.4s infinite}
+.road .ph .card{margin-top:12px}
+.road .fillbar{position:absolute;left:0;top:22px;height:4px;background:linear-gradient(90deg,#3b82f6,#22d3ee,#a78bfa);border-radius:3px;width:0;transition:width 2.4s ease}
+.road.in .fillbar{width:100%}
+/* kpi */
+.kpi2 .card{text-align:center}
+.kpi2 b.num{display:block;font-size:34px;font-weight:800;background:linear-gradient(135deg,var(--blue),#06b6d4);-webkit-background-clip:text;background-clip:text;color:transparent;line-height:1.3}
+/* relation */
+.rel{display:grid;grid-template-columns:1fr 60px 1.1fr;gap:10px;align-items:center}
+.rel .src .card{margin-bottom:10px;padding:12px 16px}
+.rel .mid svg{width:60px;height:300px}
+.rel .dst{background:linear-gradient(135deg,#1d4ed8,#0e7490);color:#fff;border-radius:18px;padding:22px;box-shadow:0 16px 40px rgba(29,78,216,.35)}
+.rel .dst .ic{width:34px;height:34px}
+/* options */
+.opts .card{position:relative}
+.opts .rec{border:2px solid var(--blue)}
+.opts .rec::before{content:"推奨";position:absolute;top:-12px;right:16px;background:var(--blue);color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:1px 12px}
+dl.glo{display:grid;grid-template-columns:200px 1fr;gap:8px 16px;margin:0}
+dl.glo dt{font-weight:700}dl.glo dd{margin:0;color:var(--mut)}
+.next{counter-reset:n;list-style:none;padding:0;margin:0}
+.next li{counter-increment:n;display:flex;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}
+.next li::before{content:counter(n);display:grid;place-items:center;min-width:34px;height:34px;border-radius:50%;background:var(--blue);color:#fff;font-weight:700}
+.next li span{display:block;color:var(--mut);font-size:14px}
+footer{margin-top:50px;background:#0f1b2d;color:#b8c7dd;font-size:13px;padding:30px 0 40px}
+footer a{color:#93c5fd;word-break:break-all}
+footer ol{padding-left:1.3em}
+footer b{color:#fff}
+
+/* keyframes */
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes dash{to{stroke-dashoffset:-26}}
+@keyframes breath{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+@keyframes glow{0%,80%,100%{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14)}10%,30%{background:rgba(59,130,246,.35);border-color:#60a5fa}}
+@keyframes nudge{0%,100%{transform:translateX(0)}50%{transform:translateX(6px)}}
+@keyframes jit{0%,100%{transform:translate(0,0)}25%{transform:translate(3px,-2px)}50%{transform:translate(-2px,3px)}75%{transform:translate(-3px,-1px)}}
+@keyframes blinkop{0%,100%{opacity:1}50%{opacity:.2}}
+@keyframes vlit{0%,18%{border-color:var(--blue);transform:translateY(-6px);box-shadow:0 14px 30px rgba(37,99,235,.25)}22%,100%{border-color:var(--line);transform:none}}
+@keyframes runner{from{left:-30%}to{left:100%}}
+@keyframes stlit{0%,12%{transform:scale(1.16);box-shadow:0 0 0 6px color-mix(in srgb,var(--c) 30%,transparent)}16%,100%{transform:scale(1);box-shadow:none}}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes growx{from{width:0}to{width:var(--w)}}
+@keyframes pslit{0%,9%{border-color:var(--blue);box-shadow:0 0 0 3px rgba(37,99,235,.15)}11%,100%{box-shadow:none}}
+@keyframes blip{0%,100%{opacity:0;r:2}10%{opacity:1;r:5}40%{opacity:.6;r:3}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(59,130,246,.55)}70%{box-shadow:0 0 0 14px rgba(59,130,246,0)}100%{box-shadow:0 0 0 0 rgba(59,130,246,0)}}
+@keyframes rip{from{transform:scale(.2);opacity:1}to{transform:scale(1.6);opacity:0}}
+@keyframes slidein{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes pop{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}
+@keyframes chainlit{to{border-color:#16a34a;background:rgba(22,163,74,.2)}}
+@keyframes ring{0%{transform:scale(.9);opacity:.9}100%{transform:scale(1.5);opacity:0}}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .rv{opacity:1;transform:none}
+}
+
+/* ===== fixed-screen layout ===== */
+html,body{height:100%;overflow:hidden}
+.shell{display:grid;grid-template-columns:276px 1fr;height:100vh;height:100dvh}
+.sb{background:#0f1b2d;color:#c2d0e6;display:flex;flex-direction:column;min-height:0;z-index:40}
+.sb-brand{display:flex;gap:10px;align-items:center;padding:16px 16px 12px;border-bottom:1px solid rgba(255,255,255,.08)}
+.sb-brand .ic{width:30px;height:30px;color:#60a5fa;animation:spin 18s linear infinite}
+.sb-brand b{display:block;color:#fff;font-size:15px;line-height:1.35}
+.sb-brand small{color:#8fa3c0;font-size:11.5px}
+.sb-nav{flex:1;overflow-y:auto;padding:10px 8px;scrollbar-width:thin;scrollbar-color:#334155 transparent}
+.ch-item{display:flex;gap:9px;align-items:center;padding:7px 10px;border-radius:9px;cursor:pointer;color:#b8c7dd;font-size:13.5px;line-height:1.4;transition:background .2s,color .2s;user-select:none}
+.ch-item:hover{background:rgba(96,165,250,.12);color:#fff}
+.ch-item .n{font-weight:800;color:#60a5fa;min-width:20px;font-size:12px}
+.ch-item .ic{width:16px;height:16px;flex:none}
+.ch-item.on{background:linear-gradient(90deg,#2563eb,#3b82f6);color:#fff;box-shadow:0 4px 14px rgba(37,99,235,.4)}
+.ch-item.on .n{color:#dbeafe}
+.ch-item .cnt{margin-left:auto;font-size:10.5px;background:rgba(255,255,255,.1);border-radius:999px;padding:0 7px}
+.subs{margin:3px 0 7px 29px;border-left:1.5px solid rgba(148,163,184,.25);display:none}
+.subs.open{display:block;animation:slidein .3s both}
+.sub-item{padding:4px 10px 4px 12px;font-size:12.5px;color:#93a3bb;cursor:pointer;border-radius:0 7px 7px 0;line-height:1.45;position:relative}
+.sub-item:hover{color:#fff}
+.sub-item.on{color:#fff;background:rgba(96,165,250,.2)}
+.sub-item.on::before{content:"";position:absolute;left:-1.5px;top:4px;bottom:4px;width:3px;border-radius:2px;background:#60a5fa}
+.sb-foot{padding:10px 12px;border-top:1px solid rgba(255,255,255,.08);display:flex;gap:8px;align-items:center;font-size:11px;color:#8fa3c0}
+.sb-foot kbd{background:#1e293b;border-radius:4px;padding:0 5px;color:#cbd5e1;font-family:inherit}
+.main{display:grid;grid-template-rows:54px 1fr;min-width:0;min-height:0}
+.topbar{display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--line);background:var(--card);position:relative}
+.crumb{flex:1;font-size:13.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb b{color:var(--fg)}
+.crumb .sep{margin:0 6px;opacity:.5}
+.pg-btn{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;padding:0}
+.pg-btn:hover{border-color:var(--blue);color:var(--blue)}
+.pg-btn:disabled{opacity:.35;cursor:default}
+.pg-btn .ic{width:17px;height:17px}
+.pg-btn.prev .ic{transform:rotate(180deg)}
+.pg-count{font-variant-numeric:tabular-nums;font-size:13px;color:var(--mut);min-width:64px;text-align:center}
+.topbar .progress{position:absolute;left:0;bottom:-1px;height:3px;background:linear-gradient(90deg,#3b82f6,#22d3ee);width:0;transition:width .4s ease}
+.menu-btn{display:none}
+.viewport{position:relative;overflow:hidden;min-height:0;background:var(--bg)}
+.page{position:absolute;inset:0;display:none}
+.page.on{display:block;animation:pagein .45s cubic-bezier(.2,.8,.2,1) both}
+.page.back.on{animation-name:pageback}
+.pg-inner{position:absolute;left:0;top:0;width:1160px;transform-origin:0 0;padding:6px 0 10px}
+.ph-head{display:flex;align-items:center;gap:14px;margin:0 0 8px}
+.ph-head .no{display:inline-grid;place-items:center;min-width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,var(--blue),#06b6d4);color:#fff;font-size:17px;font-weight:800;box-shadow:0 6px 18px rgba(37,99,235,.35)}
+.ph-head h2{margin:0;font-size:26px;line-height:1.3}
+.ph-head .phsub{color:var(--blue);font-weight:700;font-size:14.5px;display:flex;gap:6px;align-items:center}
+.ph-head .phsub .ic{width:16px;height:16px}
+.cover .hero{border-radius:22px;box-shadow:0 20px 50px rgba(2,6,23,.3)}
+.cover .hero .wrap{padding:48px 40px}
+.cover-hint{margin-top:22px;display:flex;gap:10px;align-items:center;font-size:13px;color:#a9bbd6}
+.cover-hint kbd{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:5px;padding:0 6px;font-family:inherit;color:#fff}
+.cover-hint .go{margin-left:6px;display:inline-flex;gap:6px;align-items:center;background:#2563eb;color:#fff;border:0;border-radius:999px;padding:6px 16px;font:inherit;font-weight:700;cursor:pointer;animation:pulse 2s infinite}
+.refcard{font-size:13.5px}
+.refcard ol{padding-left:1.4em;margin:4px 0 12px}
+.refcard li{margin:2px 0;word-break:break-all}
+.refcard b{color:var(--fg)}
+.demo{margin:14px 0 0}
+.sb-scrim{display:none}
+@keyframes pagein{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
+@keyframes pageback{from{opacity:0;transform:translateX(-26px)}to{opacity:1;transform:none}}
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .sb{position:fixed;left:0;top:0;bottom:0;width:280px;transform:translateX(-100%);transition:transform .3s}
+  .sb.open{transform:none}
+  .sb-scrim{position:fixed;inset:0;background:rgba(2,6,23,.45);z-index:39}
+  .sb.open + .sb-scrim{display:block}
+  .menu-btn{display:grid}
+  .topbar .hint{display:none}
+}
+@media print{
+  html,body{height:auto;overflow:visible}
+  .shell{display:block;height:auto}
+  .sb,.topbar,.ctrl,.bigplay,.sb-scrim{display:none!important}
+  .viewport{overflow:visible}
+  .page{display:block!important;position:relative;inset:auto;break-after:page;animation:none!important}
+  .pg-inner{position:relative;transform:none!important;width:100%}
+  .rv{opacity:1!important;transform:none!important}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="i-hub" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="4" cy="5" r="2"/><circle cx="20" cy="5" r="2"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="19" r="2"/><path d="M5.6 6.4l4.1 3.8M18.4 6.4l-4.1 3.8M5.6 17.6l4.1-3.8M18.4 17.6l-4.1-3.8"/></symbol>
+<symbol id="i-agent" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1M15 13v1M9.5 17h5"/><circle cx="12" cy="3.5" r="1"/></symbol>
+<symbol id="i-factory" viewBox="0 0 24 24"><path d="M3 21V10l5 3v-3l5 3V6l8 4v11z"/><path d="M7 17h2M12 17h2M17 17h1"/></symbol>
+<symbol id="i-catalog" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></symbol>
+<symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l2 2M14.5 8.5l2 2"/></symbol>
+<symbol id="i-gate" viewBox="0 0 24 24"><path d="M4 21V9a8 8 0 0 1 16 0v12"/><path d="M8.5 21v-9a3.5 3.5 0 0 1 7 0v9M2 21h20"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+<symbol id="i-radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.4-6.4"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="i-bug" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="13" rx="5"/><path d="M12 9v11M9 4l1.5 3M15 4l-1.5 3M3 11h4M17 11h4M3 17h4M17 17h4"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6"/></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></symbol>
+<symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M11 7.2L6.2 16.8M13 7.2l4.8 9.6M7.5 19h9"/></symbol>
+<symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5M9 13h7M9 17h7"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 4 7"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" fill="currentColor"/><rect x="14" y="4" width="4" height="16" fill="currentColor"/></symbol>
+<symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v5h5"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2l10 5-10 5L2 7z"/><path d="M2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+<symbol id="i-policy" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v5h5M9 14l2 2 4-4"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+<symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></symbol>
+<symbol id="i-vault" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="4"/><path d="M12 10v2l1.5 1.5M7 20v2M17 20v2"/></symbol>
+<symbol id="i-target2" viewBox="0 0 24 24"><path d="M3 12h4M17 12h4M12 3v4M12 17v4"/><circle cx="12" cy="12" r="5"/></symbol>
+<symbol id="i-money" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9v.01M18 15v.01"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z"/></symbol>
+<symbol id="i-rocket" viewBox="0 0 24 24"><path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M14 4c3-1.5 6-1 6-1s.5 3-1 6l-7 7-5-5z"/><circle cx="15" cy="9" r="1.5"/></symbol>
+<symbol id="i-cursor" viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z" fill="#fff" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+<radialGradient id="gCore" cx="50%" cy="40%" r="70%"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#1d4ed8"/></radialGradient>
+<linearGradient id="gSweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22d3ee" stop-opacity="0"/><stop offset="1" stop-color="#22d3ee" stop-opacity=".35"/></linearGradient>
+</defs>
+</svg>
+
+<div class="shell">
+  <aside class="sb" id="sb">
+    <div class="sb-brand"><svg class="ic"><use href="#i-hub"/></svg><div><b>Agent Hub 企画構想案</b><small>AIエージェント統合管理基盤 ・ V1.1</small></div></div>
+    <nav class="sb-nav" id="sbnav" aria-label="目次"></nav>
+    <div class="sb-foot"><button class="tbtn" id="themeBtn" type="button" aria-label="表示テーマの切り替え"></button><span style="margin-left:auto"><kbd>←</kbd> <kbd>→</kbd> で移動</span></div>
+  </aside>
+  <div class="sb-scrim" id="scrim"></div>
+  <div class="main">
+    <div class="topbar">
+      <button class="pg-btn menu-btn" id="menuBtn" type="button" aria-label="メニュー"><svg class="ic"><use href="#i-log"/></svg></button>
+      <div class="crumb" id="crumb"></div>
+      <span class="hint" style="font-size:12px;color:var(--mut)">ワーキンググループ検討用</span>
+      <button class="pg-btn prev" id="prevBtn" type="button" aria-label="前のページ"><svg class="ic"><use href="#i-arrow"/></svg></button>
+      <span class="pg-count" id="pgc"></span>
+      <button class="pg-btn" id="nextBtn" type="button" aria-label="次のページ"><svg class="ic"><use href="#i-arrow"/></svg></button>
+      <div class="progress" id="prog"></div>
+    </div>
+    <main class="viewport" id="vp">
+<section class="page cover" id="cover" data-ch="cover" data-chno="" data-cht="表紙" data-sub="" data-ic="hub"><div class="pg-inner"><div class="hero">
+  <div class="wrap">
+    <div>
+      <span class="kick"><svg class="ic"><use href="#i-flag"/></svg>ワーキンググループ検討用 ・ 導入前の企画構想</span>
+      <h1>AIエージェント統合管理基盤<small>Agent Hub ── 作る・配る・縛る・見張る・止める＋守る</small></h1>
+      <p class="lead">社内のAIを使ったシステムが、それぞれ独自にAIエージェントを作るのをやめ、<b>管理された1つの基盤で作成し、受け払い（貸出・返却）する</b>形に切り替えます。さらに、その管理されたエージェントを使って、<b>社内システムの脆弱性を一斉に調べて報告する</b>セキュリティ活用まで1つの基盤で行います。</p>
+      <div class="meta"><span>V1.1</span><span>2026年11月21日</span><span>作成：情報システム（IT/DX）</span><span>対象外：会社貸与のWindowsクライアントPC</span></div>
+      <div class="verbs">
+        <b><svg class="ic"><use href="#i-factory"/></svg>作る</b><b><svg class="ic"><use href="#i-swap"/></svg>配る</b><b><svg class="ic"><use href="#i-key"/></svg>縛る</b><b><svg class="ic"><use href="#i-eye"/></svg>見張る</b><b><svg class="ic"><use href="#i-stop"/></svg>止める</b><b><svg class="ic"><use href="#i-shield"/></svg>守る</b>
+      </div>
+      <div class="cover-hint"><svg class="ic"><use href="#i-arrow"/></svg>左のメニュー、または <kbd>←</kbd> <kbd>→</kbd> キーでページを移動<button class="go" type="button" data-go="next">はじめる<svg class="ic"><use href="#i-arrow"/></svg></button></div>
+    </div>
+    <svg class="hubsvg" viewBox="0 0 520 420" role="img" aria-label="Agent Hubを中心に6つの機能が回る図">
+      <circle cx="260" cy="210" r="186" fill="none" stroke="rgba(148,197,255,.18)" stroke-dasharray="3 8" class="spin"/>
+      <g class="sweep"><path d="M260 210 L260 24 A186 186 0 0 1 421 117 Z" fill="url(#gSweep)"/></g>
+      <g class="spin r">
+        <circle cx="260" cy="110" r="5" fill="#93c5fd"/><circle cx="360" cy="210" r="5" fill="#5eead4"/><circle cx="260" cy="310" r="5" fill="#c4b5fd"/><circle cx="160" cy="210" r="5" fill="#fcd34d"/>
+        <circle cx="331" cy="139" r="3.5" fill="#93c5fd"/><circle cx="331" cy="281" r="3.5" fill="#5eead4"/><circle cx="189" cy="281" r="3.5" fill="#c4b5fd"/><circle cx="189" cy="139" r="3.5" fill="#fcd34d"/>
+      </g>
+      <g stroke="rgba(147,197,253,.55)" stroke-width="2" fill="none">
+        <path class="flowline" d="M260 210 L260 64"/><path class="flowline" d="M260 210 L386 137"/><path class="flowline" d="M260 210 L386 283"/>
+        <path class="flowline" d="M260 210 L260 356"/><path class="flowline" d="M260 210 L134 283"/><path class="flowline" d="M260 210 L134 137"/>
+      </g>
+      <g fill="#22d3ee">
+        <circle r="4"><animateMotion dur="2.4s" repeatCount="indefinite" path="M260 210 L260 64"/></circle>
+        <circle r="4"><animateMotion dur="2.4s" begin=".4s" repeatCount="indefinite" path="M260 210 L386 137"/></circle>
+        <circle r="4"><animateMotion dur="2.4s" begin=".8s" repeatCount="indefinite" path="M260 210 L386 283"/></circle>
+        <circle r="4"><animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite" path="M260 210 L260 356"/></circle>
+        <circle r="4"><animateMotion dur="2.4s" begin="1.6s" repeatCount="indefinite" path="M260 210 L134 283"/></circle>
+        <circle r="4"><animateMotion dur="2.4s" begin="2s" repeatCount="indefinite" path="M260 210 L134 137"/></circle>
+      </g>
+      <g font-family="inherit" text-anchor="middle" font-size="13" font-weight="700" fill="#e6eefb">
+        <g><circle cx="260" cy="60" r="36" fill="#0f2547" stroke="#60a5fa" stroke-width="2"/><use href="#i-factory" x="247" y="38" width="26" height="26" style="color:#93c5fd" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="260" y="82">作る</text></g>
+        <g><circle cx="390" cy="135" r="36" fill="#0f2547" stroke="#5eead4" stroke-width="2"/><use href="#i-swap" x="377" y="113" width="26" height="26" style="color:#5eead4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="390" y="157">配る</text></g>
+        <g><circle cx="390" cy="285" r="36" fill="#0f2547" stroke="#fcd34d" stroke-width="2"/><use href="#i-key" x="377" y="263" width="26" height="26" style="color:#fcd34d" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="390" y="307">縛る</text></g>
+        <g><circle cx="260" cy="360" r="36" fill="#0f2547" stroke="#a5b4fc" stroke-width="2"/><use href="#i-eye" x="247" y="338" width="26" height="26" style="color:#a5b4fc" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="260" y="382">見張る</text></g>
+        <g><circle cx="130" cy="285" r="36" fill="#0f2547" stroke="#f87171" stroke-width="2"/><use href="#i-stop" x="117" y="263" width="26" height="26" style="color:#f87171" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="130" y="307">止める</text></g>
+        <g><circle cx="130" cy="135" r="36" fill="#0f2547" stroke="#c4b5fd" stroke-width="2"/><use href="#i-shield" x="117" y="113" width="26" height="26" style="color:#c4b5fd" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="130" y="157">守る</text></g>
+      </g>
+      <g class="hubcore">
+        <circle cx="260" cy="210" r="62" fill="url(#gCore)" stroke="#bfdbfe" stroke-width="2"/>
+        <use href="#i-hub" x="242" y="172" width="36" height="36" style="color:#fff" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="260" y="228" text-anchor="middle" font-size="15" font-weight="800" fill="#fff">Agent Hub</text>
+        <text x="260" y="246" text-anchor="middle" font-size="11" fill="#dbeafe">統合管理基盤</text>
+      </g>
+    </svg>
+  </div>
+</div>
+</div></section>
+<section class="page " id="p01-1" data-ch="c01" data-chno="01" data-cht="背景と課題" data-sub="6つの課題" data-ic="alert"><div class="pg-inner"><div class="ph-head"><span class="no">01</span><div><h2>背景と課題</h2><div class="phsub"><svg class="ic"><use href="#i-alert"/></svg>6つの課題</div></div></div>
+  
+  <p class="intro">AIを組み込んだ社内システムが増えるほど、システムごとに「独自のAIエージェント」が生まれます。このまま進むと、誰も全体を把握できない状態になります。</p>
+  <div class="grid g3 prob">
+    <div class="card rv" style="--c:var(--red)"><div class="ch"><div class="icbox" style="--c:var(--red)"><svg class="ic"><use href="#i-agent"/></svg></div><b>野良エージェント</b></div><p class="small sub">システムごとに作られたエージェントが台帳に載らず、数も所在も分からない。退職・異動で作った人がいなくなる。</p></div>
+    <div class="card rv d1" style="--c:var(--amber)"><div class="ch"><div class="icbox" style="--c:var(--amber)"><svg class="ic"><use href="#i-key"/></svg></div><b>権限の持ちすぎ</b></div><p class="small sub">動かすのに楽だからと、管理者権限や期限のない鍵が埋め込まれる。乗っ取られると被害が大きい。</p></div>
+    <div class="card rv d2" style="--c:var(--violet)"><div class="ch"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-log"/></svg></div><b>記録がばらばら</b></div><p class="small sub">誰の依頼で、どのエージェントが、何をしたかがシステムごとに違う形で残る（または残らない）。監査で説明できない。</p></div>
+    <div class="card rv d3" style="--c:var(--red)"><div class="ch"><div class="icbox" style="--c:var(--red)"><svg class="ic"><use href="#i-stop"/></svg></div><b>すぐに止められない</b></div><p class="small sub">おかしな動きをしても、止め方がシステムごとに違う。止めるまでに時間がかかる。</p></div>
+    <div class="card rv d4" style="--c:var(--blue)"><div class="ch"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-bug"/></svg></div><b>脆弱性対応が人手頼み</b></div><p class="small sub">新しい脆弱性情報が出るたびに、該当する機器・システムを人が探す。担当者の経験と時間に左右される。</p></div>
+    <div class="card rv d5" style="--c:var(--teal)"><div class="ch"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-server"/></svg></div><b>資産の把握もれ</b></div><p class="small sub">AIで素早く作られた社内システムやテスト用サーバが台帳から漏れ、脆弱性調査の対象にも入らない。</p></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p01-2" data-ch="c01" data-chno="01" data-cht="背景と課題" data-sub="いま と 導入後" data-ic="alert"><div class="pg-inner"><div class="ph-head"><span class="no">01</span><div><h2>背景と課題</h2><div class="phsub"><svg class="ic"><use href="#i-alert"/></svg>いま と 導入後</div></div></div>
+  <div class="ba rv">
+    <div class="card">
+      <div class="small" style="font-weight:700;color:var(--red);margin-bottom:4px">いま：システムごとに独自エージェント</div>
+      <svg viewBox="0 0 320 210" aria-hidden="true">
+        <g font-size="11" text-anchor="middle" fill="var(--fg)">
+          <rect x="10" y="12" width="88" height="40" rx="8" fill="var(--bg2)" stroke="var(--line)"/><text x="54" y="37">業務システムA</text>
+          <rect x="116" y="12" width="88" height="40" rx="8" fill="var(--bg2)" stroke="var(--line)"/><text x="160" y="37">業務システムB</text>
+          <rect x="222" y="12" width="88" height="40" rx="8" fill="var(--bg2)" stroke="var(--line)"/><text x="266" y="37">業務システムC</text>
+          <rect x="70" y="160" width="180" height="40" rx="8" fill="var(--bg2)" stroke="var(--line)"/><text x="160" y="185">社内データ・SaaS・サーバ</text>
+        </g>
+        <g stroke="var(--red)" stroke-width="1.6" stroke-dasharray="4 4" fill="none" opacity=".75">
+          <path class="flowline" d="M40 90 L120 160"/><path class="flowline" d="M70 92 L210 162"/><path class="flowline" d="M150 96 L100 160"/><path class="flowline" d="M175 96 L240 160"/><path class="flowline" d="M255 92 L130 162"/><path class="flowline" d="M285 92 L230 160"/>
+        </g>
+        <g fill="var(--red)">
+          <g class="jit"><circle cx="40" cy="82" r="11" opacity=".9"/><circle cx="70" cy="84" r="9" opacity=".7"/></g>
+          <g class="jit b"><circle cx="150" cy="86" r="10" opacity=".9"/><circle cx="175" cy="88" r="9" opacity=".7"/></g>
+          <g class="jit c"><circle cx="255" cy="84" r="11" opacity=".9"/><circle cx="285" cy="86" r="8" opacity=".7"/></g>
+        </g>
+        <g font-size="12" font-weight="800" fill="#fff" text-anchor="middle"><text x="40" y="86">?</text><text x="150" y="90">?</text><text x="255" y="88">?</text></g>
+        <text x="160" y="128" text-anchor="middle" font-size="11" fill="var(--red)" class="blink">鍵・権限・記録・止め方がばらばら</text>
+      </svg>
+    </div>
+    <div class="arrow">➜</div>
+    <div class="card">
+      <div class="small" style="font-weight:700;color:var(--teal);margin-bottom:4px">導入後：1つの基盤で作成・受払・統制</div>
+      <svg viewBox="0 0 320 210" aria-hidden="true">
+        <g font-size="11" text-anchor="middle" fill="var(--fg)">
+          <rect x="10" y="12" width="88" height="34" rx="8" fill="var(--bg2)" stroke="var(--line)"/><text x="54" y="34">業務システムA</text>
+          <rect x="116" y="12" width="88" height="34" rx="8" fill="var(--bg2)" stroke="var(--line)"/><text x="160" y="34">業務システムB</text>
+          <rect x="222" y="12" width="88" height="34" rx="8" fill="var(--bg2)" stroke="var(--line)"/><text x="266" y="34">業務システムC</text>
+          <rect x="70" y="170" width="180" height="32" rx="8" fill="var(--bg2)" stroke="var(--line)"/><text x="160" y="190">社内データ・SaaS・サーバ</text>
+        </g>
+        <g stroke="var(--teal)" stroke-width="2" fill="none"><path class="flowline" d="M54 46 L130 78"/><path class="flowline" d="M160 46 L160 72"/><path class="flowline" d="M266 46 L190 78"/><path class="flowline" d="M160 136 L160 170"/></g>
+        <rect x="95" y="72" width="130" height="38" rx="12" fill="var(--teal)"/>
+        <text x="160" y="96" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">Agent Hub（台帳・ID）</text>
+        <rect x="110" y="114" width="100" height="22" rx="7" fill="var(--blue)"/>
+        <text x="160" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">関所で必ずチェック</text>
+        <g fill="#22d3ee"><circle r="3.5"><animateMotion dur="2s" repeatCount="indefinite" path="M54 46 L130 78 L160 110 L160 170"/></circle><circle r="3.5"><animateMotion dur="2s" begin=".7s" repeatCount="indefinite" path="M266 46 L190 78 L160 110 L160 170"/></circle></g>
+      </svg>
+    </div>
+  </div>
+</div></section>
+<section class="page " id="p02" data-ch="c02" data-chno="02" data-cht="目的とねらい" data-sub="" data-ic="target"><div class="pg-inner"><div class="ph-head"><span class="no">02</span><div><h2>目的とねらい</h2></div></div>
+  
+  <p class="intro">エージェントの「作り方」「渡し方」「動かし方」を1か所にそろえ、安全に増やせる土台を先に作ります。その土台をセキュリティ対応にも使い、守りの手間を減らします。</p>
+  <div class="grid g3">
+    <div class="card rv"><div class="ch"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-layers"/></svg></div><b>目的1：一元管理</b></div><ul class="dots small"><li>全エージェントを1つの台帳で管理し、責任者を必ず決める</li><li>作り方をテンプレートで統一し、品質と安全をそろえる</li><li>各システムは基盤から「借りて使う」だけにする</li></ul></div>
+    <div class="card rv d1"><div class="ch"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-key"/></svg></div><b>目的2：安全に動かす</b></div><ul class="dots small"><li>エージェントごとにIDと必要最小限の権限を与える</li><li>すべての操作を関所に通し、判定と記録を行う</li><li>異常時は1分以内に止められるようにする</li></ul></div>
+    <div class="card rv d2"><div class="ch"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-shield"/></svg></div><b>目的3：守りに使う</b></div><ul class="dots small"><li>管理されたエージェントで社内システムの脆弱性を一斉に調べる</li><li>優先度を付けた報告書を自動で作る</li><li>修正は人が承認してから、段階的に行う</li></ul></div>
+  </div>
+  <div class="note rv"><b>基本の考え方：</b>AIは「調べる・照らし合わせる・まとめる」を担い、<b>決めるのは人</b>です。本番環境の変更や権限の変更は、必ず人の承認を経由します。</div>
+</div></section>
+<section class="page " id="p03" data-ch="c03" data-chno="03" data-cht="基本コンセプト" data-sub="" data-ic="hub"><div class="pg-inner"><div class="ph-head"><span class="no">03</span><div><h2>基本コンセプト</h2></div></div>
+  
+  <p class="intro">エージェントの一生（作成から廃止まで）を5つの動詞で管理し、その仕組みの上でセキュリティ用のエージェントを動かします。</p>
+  <div class="vflow">
+    <div class="v rv"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-factory"/></svg></div><b>作る</b><small>工房でテンプレートと審査済みの道具だけを使って作る</small></div>
+    <div class="v rv d1"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-swap"/></svg></div><b>配る</b><small>カタログから申請し、承認されたら貸し出す（受払）</small></div>
+    <div class="v rv d2"><div class="icbox" style="--c:var(--amber)"><svg class="ic"><use href="#i-key"/></svg></div><b>縛る</b><small>IDと最小限の権限。鍵は短時間で切れる</small></div>
+    <div class="v rv d3"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-eye"/></svg></div><b>見張る</b><small>関所ですべての操作を判定・記録し、追跡できる</small></div>
+    <div class="v rv d4"><div class="icbox" style="--c:var(--red)"><svg class="ic"><use href="#i-stop"/></svg></div><b>止める</b><small>1体・同じ版・全体を、すぐに止められる</small></div>
+  </div>
+  <div class="guard rv"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-shield"/></svg></div><div><b>守る（セキュリティ活用）</b><br><span class="small sub">上の5つの仕組みで管理された「調査エージェント」を使い、社内システムの脆弱性を一斉に調べて報告する。調査用エージェントも、業務用と同じルールで縛られ、見張られ、止められます。</span></div></div>
+</div></section>
+<section class="page " id="p04" data-ch="c04" data-chno="04" data-cht="全体構成" data-sub="" data-ic="layers"><div class="pg-inner"><div class="ph-head"><span class="no">04</span><div><h2>全体構成</h2></div></div>
+  
+  <p class="intro">利用者や業務システムは管理ポータルとカタログを通じてエージェントを使います。エージェントの操作は必ず関所を通り、判定役がルールに照らして「許可／拒否／人に確認」を決めます。</p>
+  <div class="card arch rv">
+    <svg viewBox="0 0 1000 560" role="img" aria-label="全体構成図">
+      <!-- row1 -->
+      <rect class="bx" x="20" y="16" width="230" height="62" rx="12"/><use href="#i-users" x="36" y="33" width="26" height="26" style="color:var(--blue)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="72" y="44">利用者（各部署）</text><text class="t2" x="72" y="64">カタログから選んで使う</text>
+      <rect class="bx" x="265" y="16" width="230" height="62" rx="12"/><use href="#i-layers" x="281" y="33" width="26" height="26" style="color:var(--blue)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="317" y="44">業務システム（AI組込み）</text><text class="t2" x="317" y="64">独自に作らず基盤から借りる</text>
+      <rect class="bx" x="510" y="16" width="230" height="62" rx="12"/><use href="#i-user" x="526" y="33" width="26" height="26" style="color:var(--blue)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="562" y="44">管理者・監査</text><text class="t2" x="562" y="64">情報システム・セキュリティ・監査</text>
+      <!-- row2 portal -->
+      <rect x="20" y="112" width="720" height="62" rx="12" fill="rgba(37,99,235,.10)" stroke="var(--blue)" stroke-width="1.6"/>
+      <text class="t1" x="40" y="140">管理ポータル（管理画面）</text><text class="t2" x="40" y="160">ダッシュボード／カタログ／工房／受払・承認／ポリシー／実行監視／脆弱性一斉調査／監査ログ／緊急停止</text>
+      <!-- row3 gate -->
+      <rect x="20" y="208" width="470" height="70" rx="12" fill="rgba(217,119,6,.12)" stroke="var(--amber)" stroke-width="1.6"/>
+      <use href="#i-gate" x="36" y="228" width="28" height="28" style="color:var(--amber)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <text class="t1" x="74" y="238">関所（エージェントゲートウェイ／MCPゲートウェイ）</text><text class="t2" x="74" y="260">ID確認・権限判定・記録・流量制限・緊急停止の遮断点</text>
+      <rect x="505" y="208" width="235" height="70" rx="12" fill="rgba(217,119,6,.08)" stroke="var(--amber)" stroke-width="1.4" stroke-dasharray="5 4"/>
+      <use href="#i-policy" x="520" y="228" width="26" height="26" style="color:var(--amber)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <text class="t1" x="555" y="238">判定役</text><text class="t2" x="555" y="260">許可／拒否／人に確認</text>
+      <!-- row4 runtime -->
+      <rect x="20" y="312" width="720" height="92" rx="12" fill="rgba(13,148,136,.10)" stroke="var(--teal)" stroke-width="1.6"/>
+      <use href="#i-box" x="36" y="326" width="24" height="24" style="color:var(--teal)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <text class="t1" x="68" y="344">実行環境（隔離されたサンドボックス）</text>
+      <g font-size="12" font-weight="700" text-anchor="middle">
+        <rect x="40" y="358" width="120" height="32" rx="8" fill="var(--blue)"/><text x="100" y="379" fill="#fff">規程QA</text>
+        <rect x="170" y="358" width="120" height="32" rx="8" fill="var(--blue)"/><text x="230" y="379" fill="#fff">日報要約</text>
+        <rect x="300" y="358" width="120" height="32" rx="8" fill="var(--blue)"/><text x="360" y="379" fill="#fff">ヘルプデスク</text>
+        <rect x="430" y="358" width="140" height="32" rx="8" fill="var(--violet)"/><text x="500" y="379" fill="#fff">調査エージェント群</text>
+        <rect x="580" y="358" width="140" height="32" rx="8" fill="none" stroke="var(--violet)" stroke-dasharray="4 3"/><text x="650" y="379" fill="var(--violet)">修正（承認時のみ起動）</text>
+      </g>
+      <!-- row5 tools -->
+      <rect class="bx" x="20" y="438" width="230" height="104" rx="12"/><use href="#i-gear" x="36" y="452" width="24" height="24" style="color:var(--mut)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="68" y="470">道具（MCPサーバ）</text><text class="t2" x="36" y="496">審査済みの道具だけを登録</text><text class="t2" x="36" y="516">既存の診断ツールも道具として登録</text>
+      <rect class="bx" x="265" y="438" width="475" height="104" rx="12"/><use href="#i-server" x="281" y="452" width="24" height="24" style="color:var(--mut)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="313" y="470">社内システム・SaaS・機器</text>
+      <text class="t2" x="281" y="496">Linux／オンプレミスサーバ／AIで作った社内システム／リポジトリ</text><text class="t2" x="281" y="516">M365・Entra ID・HENNGE ONE・DirectCloud・desknet's NEO／ネットワーク機器</text>
+      <text x="281" y="534" font-size="11" fill="var(--red)">※ 会社貸与のWindowsクライアントPCは対象外</text>
+      <!-- side column -->
+      <g>
+        <rect x="770" y="16" width="210" height="526" rx="14" fill="rgba(124,58,237,.07)" stroke="var(--violet)" stroke-width="1.4" stroke-dasharray="6 5"/>
+        <text class="t1" x="875" y="44" text-anchor="middle">共通サービス</text>
+        <g>
+          <rect class="bx" x="786" y="62" width="178" height="74" rx="10"/><use href="#i-key" x="798" y="74" width="22" height="22" style="color:var(--violet)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="828" y="90" style="font-size:13.5px">ID（社員証）</text><text class="t2" x="798" y="116">Microsoft Entra Agent ID</text>
+          <rect class="bx" x="786" y="148" width="178" height="74" rx="10"/><use href="#i-catalog" x="798" y="160" width="22" height="22" style="color:var(--violet)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="828" y="176" style="font-size:13.5px">台帳</text><text class="t2" x="798" y="202">責任者・版・権限・状態</text>
+          <rect class="bx" x="786" y="234" width="178" height="74" rx="10"/><use href="#i-vault" x="798" y="246" width="22" height="22" style="color:var(--violet)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="828" y="262" style="font-size:13.5px">鍵の金庫</text><text class="t2" x="798" y="288">都度発行・短時間で失効</text>
+          <rect class="bx" x="786" y="320" width="178" height="74" rx="10"/><use href="#i-link" x="798" y="332" width="22" height="22" style="color:var(--violet)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="828" y="348" style="font-size:13.5px">監査ログ</text><text class="t2" x="798" y="374">ハッシュの鎖で改ざん検知</text>
+          <rect class="bx" x="786" y="406" width="178" height="74" rx="10"/><use href="#i-bug" x="798" y="418" width="22" height="22" style="color:var(--violet)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text class="t1" x="828" y="434" style="font-size:13.5px">脆弱性情報</text><text class="t2" x="798" y="460">JVN・NVD・KEV・EPSS</text>
+          <text class="t2" x="875" y="514" text-anchor="middle">通知：Teams／AppSuite</text>
+        </g>
+      </g>
+      <!-- flows -->
+      <path class="fl" d="M135 78 V112"/><path class="fl" d="M380 78 V112"/><path class="fl" d="M625 78 V112"/>
+      <path class="fl" d="M255 174 V208"/><path class="fl g" d="M255 278 V312"/><path class="fl g" d="M135 404 V438"/><path class="fl g" d="M500 404 V438"/>
+      <path class="fl v" d="M490 243 H505"/><path class="fl v" d="M740 140 H770"/><path class="fl v" d="M740 243 H770"/><path class="fl v" d="M740 358 H770"/>
+      <circle class="pkt" r="5"><animateMotion dur="3s" repeatCount="indefinite" path="M380 78 V112 M380 174 L255 208 V312 L500 404 V438"/></circle>
+      <circle class="pkt" r="5"><animateMotion dur="3s" begin="1.5s" repeatCount="indefinite" path="M135 78 V180 L255 210 V340 L135 404 V438"/></circle>
+    </svg>
+  </div>
+</div></section>
+<section class="page " id="p05" data-ch="c05" data-chno="05" data-cht="7つの構成要素" data-sub="" data-ic="box"><div class="pg-inner"><div class="ph-head"><span class="no">05</span><div><h2>7つの構成要素</h2></div></div>
+  
+  <p class="intro">それぞれの部品は「管理画面のどこで操作するか」まで決めておきます（画面番号は9章を参照）。</p>
+  <div class="grid g3">
+    <div class="card rv"><div class="ch"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-factory"/></svg></div><b>① エージェント工房</b></div><p class="small sub">決まったテンプレート・審査済みの道具（MCP）・会社承認済みのAIモデルだけで作る場所。</p><ul class="dots small"><li>テンプレートに記録・関所経由の通信・停止対応を最初から組み込む</li><li>提出時にソースと設定を固定（改ざん防止）</li><li>リスクレベルを自動判定</li></ul><span class="tag">画面 S03</span></div>
+    <div class="card rv d1"><div class="ch"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-catalog"/></svg></div><b>② 台帳・カタログ（受払）</b></div><p class="small sub">登録・利用申請・貸出・版の更新・返却・廃止を管理する。</p><ul class="dots small"><li>全エージェントに責任者と代わりの人を割り当てる</li><li>審査済みのものだけをカタログに表示</li><li>貸出先（システム・部署）と期間を記録</li></ul><span class="tag">画面 S02・S04</span></div>
+    <div class="card rv d2"><div class="ch"><div class="icbox" style="--c:var(--amber)"><svg class="ic"><use href="#i-key"/></svg></div><b>③ ID・権限</b></div><p class="small sub">エージェントごとにID（社員証）を発行し、必要な分だけの権限を渡す。</p><ul class="dots small"><li>「依頼した人の権限」を超えない（委任の範囲内）</li><li>鍵は都度発行・短時間で失効</li><li>四半期ごとの権限棚卸し</li></ul><span class="tag">画面 S04・S05</span></div>
+    <div class="card rv d3"><div class="ch"><div class="icbox" style="--c:var(--amber)"><svg class="ic"><use href="#i-gate"/></svg></div><b>④ 関所＋判定役</b></div><p class="small sub">エージェントの操作が必ず通る場所。ルールに照らして判定する。</p><ul class="dots small"><li>許可／拒否／人に確認 の3つで判定</li><li>判定できないときは止める（Fail Closed）</li><li>流量制限・予算の上限</li></ul><span class="tag">画面 S05</span></div>
+    <div class="card rv d4"><div class="ch"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-box"/></svg></div><b>⑤ 実行環境</b></div><p class="small sub">エージェントを隔離された環境で動かし、勝手な通信や書き込みをさせない。</p><ul class="dots small"><li>ネットワーク区画を業務用・調査用で分ける</li><li>外への通信は許可リストのみ</li><li>修正エージェントは承認時のみ起動</li></ul><span class="tag">画面 S06</span></div>
+    <div class="card rv d5"><div class="ch"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-eye"/></svg></div><b>⑥ 監視・監査ログ</b></div><p class="small sub">誰の依頼で、どのエージェントが、何をしたかを1本の流れで追える。</p><ul class="dots small"><li>Trace IDで複数のシステムをまたいで追跡</li><li>ハッシュの鎖で改ざんを検知</li><li>ISO 27001・J-SOXの証跡として出力</li></ul><span class="tag">画面 S06・S09</span></div>
+  </div>
+  <div class="card rv" style="margin-top:16px;display:flex;gap:16px;align-items:center;border-color:var(--red)">
+    <div class="icbox" style="--c:var(--red);width:58px;height:58px"><svg class="ic"><use href="#i-stop"/></svg></div>
+    <div><b style="font-size:16.5px">⑦ 緊急停止（キルスイッチ）</b><br><span class="small sub">異常を自動で検知し、1体・同じ版すべて・全エージェントの3段階で止める。止めるときは「鍵の失効」「関所での遮断」「実行中の仕事の中断」「通知」「記録の保全」を自動で行う。再開は原因を確認し、承認を得てから。</span> <span class="tag">画面 S08</span></div>
+  </div>
+</div></section>
+<section class="page " id="p06" data-ch="c06" data-chno="06" data-cht="受払のライフサイクル" data-sub="" data-ic="swap"><div class="pg-inner"><div class="ph-head"><span class="no">06</span><div><h2>受払のライフサイクル</h2></div></div>
+  
+  <p class="intro">エージェントを「社内の共有の道具」として扱い、図書館の本のように受け払いします。各段階の操作はすべて台帳と監査ログに残ります。</p>
+  <div class="card rv">
+    <div class="life">
+      <div class="trk"><i></i></div>
+      <div class="st"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-doc"/></svg></div><b>申請</b><small>作成・利用・権限変更の申請</small></div>
+      <div class="st"><div class="icbox" style="--c:var(--amber)"><svg class="ic"><use href="#i-policy"/></svg></div><b>審査</b><small>テンプレート準拠・道具・リスクを確認</small></div>
+      <div class="st"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-catalog"/></svg></div><b>登録</b><small>台帳に記録しIDを発行</small></div>
+      <div class="st"><div class="icbox" style="--c:var(--cyan)"><svg class="ic"><use href="#i-swap"/></svg></div><b>貸出</b><small>システム・部署へ期間を決めて貸す</small></div>
+      <div class="st"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-eye"/></svg></div><b>運用・監視</b><small>関所で判定・記録、異常検知</small></div>
+      <div class="st"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-replay"/></svg></div><b>版の更新</b><small>変更は再審査・元に戻せる</small></div>
+      <div class="st"><div class="icbox" style="--c:#64748b"><svg class="ic"><use href="#i-check"/></svg></div><b>返却・廃止</b><small>鍵の失効・記録の保管</small></div>
+    </div>
+  </div>
+  <table class="tbl rv" style="margin-top:16px">
+    <tr><th>段階</th><th>誰が</th><th>何をする</th><th>記録されること</th></tr>
+    <tr><td>申請</td><td>開発者・利用部署</td><td>工房で作成して提出／カタログから利用申請</td><td>申請者・目的・期間・求める権限</td></tr>
+    <tr><td>審査</td><td>承認者（L2以上は情報システムも）</td><td>チェックリストで確認し、承認・差し戻し</td><td>審査結果・コメント・承認者</td></tr>
+    <tr><td>登録</td><td>基盤（自動）</td><td>台帳に登録し、IDと権限のひな形を作る</td><td>Agent ID・版・責任者</td></tr>
+    <tr><td>貸出</td><td>基盤（自動）</td><td>貸出先に、短時間で切れる鍵を発行</td><td>貸出先・期間・鍵の有効期限</td></tr>
+    <tr><td>運用・監視</td><td>責任者・情報システム</td><td>実行の確認、アラート対応、権限の棚卸し</td><td>全操作のTrace・判定結果</td></tr>
+    <tr><td>版の更新</td><td>開発者→承認者</td><td>変更点の差分を再審査し、新しい版に切り替え</td><td>差分・切替日時・元に戻した履歴</td></tr>
+    <tr><td>返却・廃止</td><td>責任者</td><td>利用終了。鍵を失効し、記録は保管期間どおり残す</td><td>廃止理由・日時・保管先</td></tr>
+  </table>
+</div></section>
+<section class="page " id="p07" data-ch="c07" data-chno="07" data-cht="リスクレベルと承認" data-sub="" data-ic="key"><div class="pg-inner"><div class="ph-head"><span class="no">07</span><div><h2>リスクレベルと承認</h2></div></div>
+  
+  <p class="intro">エージェントの操作をL0〜L4の5段階に分け、レベルに応じて承認のしかたを変えます（線引きは社内の設計例。WGで調整します）。</p>
+  <div class="rmeter rv"><div style="background:#64748b"></div><div style="background:#0d9488"></div><div style="background:#2563eb"></div><div style="background:#d97706"></div><div style="background:#dc2626"></div></div>
+  <table class="tbl rv">
+    <tr><th>レベル</th><th>操作の例</th><th>承認</th><th>主なエージェント例</th></tr>
+    <tr><td><span class="lv lv0">L0</span></td><td>公開情報・社内規程の検索</td><td>自動（記録のみ）</td><td>規程QA（公開範囲）</td></tr>
+    <tr><td><span class="lv lv1">L1</span></td><td>社内データの読み取り（個人情報なし）</td><td>利用登録時の承認＋実行は自動</td><td>ヘルプデスク一次対応、脆弱性照合（SEC-02）、報告（SEC-05）</td></tr>
+    <tr><td><span class="lv lv2">L2</span></td><td>機密・個人情報の読み取り、下書きの作成、機器・設定情報の読み取り</td><td>利用登録時に責任者＋情報システムの承認</td><td>工事日報要約、資産照合（SEC-01）、設定診断（SEC-03）、コード診断（SEC-04）</td></tr>
+    <tr><td><span class="lv lv3">L3</span></td><td>書き込み・送信・設定変更（検証環境）</td><td>実行ごとに人の承認</td><td>修正の検証環境での適用</td></tr>
+    <tr><td><span class="lv lv4">L4</span></td><td>本番の変更・権限の変更・外部への送信・大量処理</td><td>2名の承認＋実施時間帯の制限</td><td>修正エージェント（SEC-09）の本番適用</td></tr>
+  </table>
+  <div class="note warn rv"><b>注意：</b>承認が多すぎると「とりあえずOK」が増え、かえって危険になります。人に回すのは本当に危ない操作（L3・L4）に絞り、L0〜L2は記録と事後確認で回します。</div>
+</div></section>
+<section class="page " id="p08-1" data-ch="c08" data-chno="08" data-cht="セキュリティ活用" data-sub="8-1 調査の対象範囲" data-ic="shield"><div class="pg-inner"><div class="ph-head"><span class="no">08</span><div><h2>セキュリティ活用</h2><div class="phsub"><svg class="ic"><use href="#i-shield"/></svg>8-1 調査の対象範囲</div></div></div>
+  
+  <p class="intro">基盤で管理された「調査エージェント」を使い、社内システムの脆弱性を一斉に調べ、優先度を付けて報告します。<b>調べる役と直す役を分け</b>、直す作業は必ず人の承認を経てから行います。</p>
+
+  
+  <div class="targets">
+    <div class="tg rv"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-server"/></svg></div><div><b>Linuxサーバ（Ubuntu）</b><br><span class="small sub">OS・パッケージの版</span></div></div>
+    <div class="tg rv d1"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-server"/></svg></div><div><b>オンプレミスサーバ</b><br><span class="small sub">AD・ファイル・業務サーバ</span></div></div>
+    <div class="tg rv d2"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-code"/></svg></div><div><b>AIで作った社内システム</b><br><span class="small sub">依存ライブラリ・設定</span></div></div>
+    <div class="tg rv d3"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-code"/></svg></div><div><b>ソースのリポジトリ</b><br><span class="small sub">SBOM・秘密情報の埋め込み</span></div></div>
+    <div class="tg rv"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-cloud"/></svg></div><div><b>SaaSの設定</b><br><span class="small sub">M365・Entra ID・HENNGE ONE・DirectCloud・desknet's NEO</span></div></div>
+    <div class="tg rv d1"><div class="icbox" style="--c:var(--amber)"><svg class="ic"><use href="#i-net"/></svg></div><div><b>ネットワーク機器</b><br><span class="small sub">FortiGate等（ベンダーと合意した範囲）</span></div></div>
+    <div class="tg rv d2"><div class="icbox" style="--c:var(--cyan)"><svg class="ic"><use href="#i-agent"/></svg></div><div><b>エージェント自身</b><br><span class="small sub">道具・モデル・依存部品</span></div></div>
+    <div class="tg out rv d3"><div class="icbox"><svg class="ic"><use href="#i-ban"/></svg></div><div><b>会社貸与のWindowsクライアントPC</b><br><span class="small sub">対象外（既存のクライアント管理の運用で対応）</span></div></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p08-2" data-ch="c08" data-chno="08" data-cht="セキュリティ活用" data-sub="8-2 調査エージェントの役割分担" data-ic="shield"><div class="pg-inner"><div class="ph-head"><span class="no">08</span><div><h2>セキュリティ活用</h2><div class="phsub"><svg class="ic"><use href="#i-shield"/></svg>8-2 調査エージェントの役割分担</div></div></div>
+  <div class="secag">
+    <div class="card rv"><span class="id">SEC-01 ・ <span class="lv lv2">L2</span></span><div class="ch"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-server"/></svg></div><b>資産照合</b></div><p class="small sub">資産台帳と、実際に動いている機器・システムを突き合わせる。<b>台帳にない機器</b>を見つけるのが最重要の仕事。</p></div>
+    <div class="card rv d1"><span class="id">SEC-02 ・ <span class="lv lv1">L1</span></span><div class="ch"><div class="icbox" style="--c:var(--red)"><svg class="ic"><use href="#i-bug"/></svg></div><b>脆弱性照合</b></div><p class="small sub">JVN・NVD・KEV（実際に悪用されている脆弱性の一覧）・EPSSを定期取得し、版情報と照らして該当を判定する。</p></div>
+    <div class="card rv d2"><span class="id">SEC-03 ・ <span class="lv lv2">L2</span></span><div class="ch"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-cloud"/></svg></div><b>設定診断</b></div><p class="small sub">SaaSや機器の設定を推奨値と比べる（外部共有の期限、多要素認証の例外、管理者の数など）。</p></div>
+    <div class="card rv d3"><span class="id">SEC-04 ・ <span class="lv lv2">L2</span></span><div class="ch"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-code"/></svg></div><b>コード診断</b></div><p class="small sub">AIで作ったシステムのリポジトリで、古い依存ライブラリ・パスワード等の埋め込みを調べる。</p></div>
+    <div class="card rv d4"><span class="id">SEC-05 ・ <span class="lv lv1">L1</span></span><div class="ch"><div class="icbox" style="--c:var(--cyan)"><svg class="ic"><use href="#i-doc"/></svg></div><b>報告</b></div><p class="small sub">結果を優先度順にまとめ、根拠付きの報告書を作る。AppSuite・Teamsへ配信し、対応チケットを起票する。</p></div>
+    <div class="card sleep rv d5"><span class="id">SEC-09 ・ <span class="lv lv4">L4</span></span><div class="ch"><div class="icbox" style="--c:#64748b"><svg class="ic"><use href="#i-gear"/></svg></div><b>修正（ふだんは停止）</b></div><p class="small sub">承認されたときだけ起動し、検証環境 → 本番の順に適用。適用後は SEC-02 が再確認する。<b>調査役とは別のID・別の権限</b>。</p></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p08-3" data-ch="c08" data-chno="08" data-cht="セキュリティ活用" data-sub="8-3 一斉調査の流れ" data-ic="shield"><div class="pg-inner"><div class="ph-head"><span class="no">08</span><div><h2>セキュリティ活用</h2><div class="phsub"><svg class="ic"><use href="#i-shield"/></svg>8-3 一斉調査の流れ</div></div></div>
+  <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+    <svg class="radarbig rv" viewBox="0 0 180 180" aria-hidden="true">
+      <circle cx="90" cy="90" r="84" fill="rgba(8,145,178,.08)" stroke="var(--cyan)" stroke-opacity=".5"/><circle cx="90" cy="90" r="56" fill="none" stroke="var(--cyan)" stroke-opacity=".35"/><circle cx="90" cy="90" r="28" fill="none" stroke="var(--cyan)" stroke-opacity=".35"/>
+      <path d="M6 90h168M90 6v168" stroke="var(--cyan)" stroke-opacity=".25"/>
+      <g class="sw"><path d="M90 90 L90 6 A84 84 0 0 1 162 48 Z" fill="url(#gSweep)"/></g>
+      <circle class="bp" cx="130" cy="60" r="3" fill="#ef4444"/><circle class="bp" cx="60" cy="120" r="3" fill="#f59e0b"/><circle class="bp" cx="120" cy="130" r="3" fill="#f59e0b"/><circle class="bp" cx="50" cy="55" r="3" fill="#22d3ee"/>
+    </svg>
+    <div class="pipe" style="flex:1">
+      <div class="ps rv"><span class="n">1</span><div><b>情報の取得</b><br><span class="small sub">JVN・NVD・KEV・EPSSを定期取得</span></div></div>
+      <div class="ps rv d1" style="animation-delay:2s"><span class="n">2</span><div><b>資産との照合</b><br><span class="small sub">台帳と実機を突き合わせる</span></div></div>
+      <div class="ps rv d2" style="animation-delay:4s"><span class="n">3</span><div><b>該当の判定</b><br><span class="small sub">版・設定・公開状況で判定</span></div></div>
+      <div class="ps rv d3" style="animation-delay:6s"><span class="n">4</span><div><b>読み取りで確認</b><br><span class="small sub">受け身の調査から始める</span></div></div>
+      <div class="ps rv d4" style="animation-delay:8s"><span class="n">5</span><div><b>優先度付け</b><br><span class="small sub">8-4の物差しで仕分け</span></div></div>
+      <div class="ps rv d5" style="animation-delay:10s"><span class="n">6</span><div><b>報告・起票</b><br><span class="small sub">AppSuite・Teamsへ</span></div></div>
+      <div class="ps h rv" style="animation-delay:12s"><span class="n">7</span><div><b>人が承認</b><br><span class="small sub">対応方針と時期を決める</span></div></div>
+      <div class="ps rv d1" style="animation-delay:14s"><span class="n">8</span><div><b>修正の適用</b><br><span class="small sub">検証環境 → 本番（L4）</span></div></div>
+      <div class="ps rv d2" style="animation-delay:16s"><span class="n">9</span><div><b>再確認</b><br><span class="small sub">直ったことを確かめて閉じる</span></div></div>
+    </div>
+  </div>
+
+  </div></section>
+<section class="page " id="p08-4" data-ch="c08" data-chno="08" data-cht="セキュリティ活用" data-sub="8-4 優先度の付け方" data-ic="shield"><div class="pg-inner"><div class="ph-head"><span class="no">08</span><div><h2>セキュリティ活用</h2><div class="phsub"><svg class="ic"><use href="#i-shield"/></svg>8-4 優先度の付け方</div></div></div>
+  <div class="formula rv">
+    <span><svg class="ic"><use href="#i-alert"/></svg>深刻度（CVSS）</span><em>×</em><span><svg class="ic"><use href="#i-bug"/></svg>悪用実績（KEV掲載）</span><em>×</em><span><svg class="ic"><use href="#i-chart"/></svg>悪用の見込み（EPSS）</span><em>×</em><span><svg class="ic"><use href="#i-net"/></svg>外部への公開</span><em>×</em><span><svg class="ic"><use href="#i-layers"/></svg>業務の重要度</span><em>＝</em><span class="res">優先度</span>
+  </div>
+  <table class="tbl rv" style="margin-top:14px">
+    <tr><th>優先度</th><th>目安となる状態</th><th>対応期限の例</th><th>承認</th></tr>
+    <tr><td><span class="lv lv4">緊急</span></td><td>悪用実績あり、または外部公開されている重要システムで深刻度が高い</td><td>24時間以内に方針決定</td><td>情報システム責任者が即日判断</td></tr>
+    <tr><td><span class="lv lv3">高</span></td><td>深刻度が高い／悪用の見込みが高い（社内のみ）</td><td>7日以内</td><td>週次の確認会で判断</td></tr>
+    <tr><td><span class="lv lv2">中</span></td><td>深刻度が中程度、または回避策がある</td><td>30日以内</td><td>月次で計画</td></tr>
+    <tr><td><span class="lv lv0">低</span></td><td>影響が限定的</td><td>次回の定期更新</td><td>定期メンテナンスに含める</td></tr>
+  </table>
+
+  </div></section>
+<section class="page " id="p08-5" data-ch="c08" data-chno="08" data-cht="セキュリティ活用" data-sub="8-5 一斉調査で必ず守るルール" data-ic="shield"><div class="pg-inner"><div class="ph-head"><span class="no">08</span><div><h2>セキュリティ活用</h2><div class="phsub"><svg class="ic"><use href="#i-shield"/></svg>8-5 一斉調査で必ず守るルール</div></div></div>
+  <div class="grid g2">
+    <div class="card rv"><h4><svg class="ic" style="color:var(--red)"><use href="#i-key"/></svg>調査エージェントは「最も狙われる存在」</h4><ul class="dots small"><li>読み取り専用を原則とし、書き込み権限は持たせない</li><li>機器へ入る鍵は金庫から都度発行し、終わったらすぐ失効</li><li>調査用の専用ネットワーク区画から実行する</li><li>調査役と修正役はID・権限・実行環境を分ける</li></ul></div>
+    <div class="card rv d1"><h4><svg class="ic" style="color:var(--amber)"><use href="#i-net"/></svg>ベンダー管理の機器と本番への配慮</h4><ul class="dots small"><li>外部ベンダー管理のネットワーク機器は、契約上の可否を確認し、対象範囲・時間帯・強度を事前に合意</li><li>本番への能動スキャンは障害の原因になりうるため、まず受け身の調査（版情報・設定の読み取り）から始める</li><li>能動スキャンは時間帯と強度を承認し、事前に告知する</li></ul></div>
+    <div class="card rv d2"><h4><svg class="ic" style="color:var(--violet)"><use href="#i-alert"/></svg>いたずらの命令（プロンプトインジェクション）対策</h4><ul class="dots small"><li>脆弱性情報の説明文・ログ・診断結果の文字列は「データ」として扱い、命令として実行させない</li><li>道具の呼び出しは関所で毎回判定</li></ul></div>
+    <div class="card rv d3"><h4><svg class="ic" style="color:var(--teal)"><use href="#i-check"/></svg>正直に知っておくこと</h4><ul class="dots small"><li>台帳にない機器は見つけきれないことがある（資産照合で減らす）</li><li>AIの判定には誤りがありうるため、根拠（版情報・情報源）を必ず添える</li><li>既存の診断ツールを道具として使い、AIは突き合わせと要約を担う</li></ul></div>
+  </div>
+</div></section>
+<section class="page " id="p09-0" data-ch="c09" data-chno="09" data-cht="管理画面と操作動画" data-sub="画面一覧（10画面）" data-ic="chart"><div class="pg-inner"><div class="ph-head"><span class="no">09</span><div><h2>管理画面と操作動画</h2><div class="phsub"><svg class="ic"><use href="#i-chart"/></svg>画面一覧（10画面）</div></div></div>
+  
+  <p class="intro">管理ポータルは10画面を想定します。うち主要な8画面について、画面のイメージと<b>約15秒の操作動画</b>を用意しました。動画は画面に入ると自動で再生され、下のバーで一時停止・頭出し・シークができます（表示データはすべて架空のデモデータです）。</p>
+  <table class="tbl scrlist rv">
+    <tr><th>番号</th><th>画面</th><th>主な用途</th><th>主な利用者</th></tr>
+    <tr><td>S01</td><td>ダッシュボード</td><td>全エージェントの状態、承認待ち、アラート、脆弱性の状況</td><td>全員（見える範囲は権限による）</td></tr>
+    <tr><td>S02</td><td>エージェントカタログ</td><td>審査済みエージェントの検索・内容確認・利用申請</td><td>利用者・業務システム担当</td></tr>
+    <tr><td>S03</td><td>エージェント工房</td><td>テンプレートから作成、道具の選択、リスク自動判定、審査提出</td><td>開発者</td></tr>
+    <tr><td>S04</td><td>受払・承認</td><td>申請の審査・承認、IDと鍵の発行、返却・廃止</td><td>承認者・基盤管理者</td></tr>
+    <tr><td>S05</td><td>権限・ポリシー</td><td>判定ルールの編集、影響確認、版管理と元に戻す操作</td><td>基盤管理者・セキュリティ担当</td></tr>
+    <tr><td>S06</td><td>実行監視</td><td>実行ログ、Traceによる追跡、改ざんチェック</td><td>基盤管理者・責任者</td></tr>
+    <tr><td>S07</td><td>脆弱性一斉調査</td><td>対象範囲の選択、調査の実行、結果の仕分け、報告書</td><td>セキュリティ担当</td></tr>
+    <tr><td>S08</td><td>緊急停止</td><td>異常の確認、停止、再開の申請</td><td>基盤管理者（停止の申請は誰でも）</td></tr>
+    <tr><td>S09</td><td>監査ログ・レポート</td><td>監査向けの証跡出力（ISO 27001・J-SOX）、保管期間の管理</td><td>監査担当</td></tr>
+    <tr><td>S10</td><td>資産台帳連携・設定</td><td>調査対象の資産、連携先、通知先、保管期間の設定</td><td>基盤管理者</td></tr>
+  </table>
+
+  </div></section>
+<section class="page " id="p09-dash" data-ch="c09" data-chno="09" data-cht="管理画面と操作動画" data-sub="S01 ダッシュボード（操作動画 15秒）" data-ic="chart"><div class="pg-inner"><div class="ph-head"><span class="no">09</span><div><h2>管理画面と操作動画</h2><div class="phsub"><svg class="ic"><use href="#i-chart"/></svg>S01 ダッシュボード（操作動画 15秒）</div></div></div><div class="demo rv" id="d-dash">
+    <div class="side"><div class="sno">S01 ・ 操作動画 15秒</div><div class="ch"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-chart"/></svg></div><b>ダッシュボード</b></div>
+      <h5><svg class="ic"><use href="#i-eye"/></svg>表示するもの</h5><ul><li>登録数・稼働数・承認待ち・実行回数・重大な脆弱性</li><li>実行回数の推移（業務／セキュリティ）</li><li>アラート（脆弱性・鍵の期限・棚卸し漏れ）</li></ul>
+      <h5><svg class="ic"><use href="#i-cursor"/></svg>主な操作</h5><ul><li>数字から各画面へ移動</li><li>アラートの詳細を開き、対応チケットを起票</li></ul></div>
+    <div class="player" data-demo="dash"></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p09-cat" data-ch="c09" data-chno="09" data-cht="管理画面と操作動画" data-sub="S02 エージェントカタログ（操作動画 15秒）" data-ic="chart"><div class="pg-inner"><div class="ph-head"><span class="no">09</span><div><h2>管理画面と操作動画</h2><div class="phsub"><svg class="ic"><use href="#i-chart"/></svg>S02 エージェントカタログ（操作動画 15秒）</div></div></div><div class="demo rv" id="d-cat">
+    <div class="side"><div class="sno">S02 ・ 操作動画 15秒</div><div class="ch"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-catalog"/></svg></div><b>エージェントカタログ</b></div>
+      <h5><svg class="ic"><use href="#i-eye"/></svg>表示するもの</h5><ul><li>審査済みエージェントのみ（名前・ID・責任部署・レベル・版）</li><li>使う道具・権限・実行環境・鍵の期限</li></ul>
+      <h5><svg class="ic"><use href="#i-cursor"/></svg>主な操作</h5><ul><li>キーワード・分類で検索</li><li>内容を確認して利用申請（目的・期間）</li></ul></div>
+    <div class="player" data-demo="cat"></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p09-lab" data-ch="c09" data-chno="09" data-cht="管理画面と操作動画" data-sub="S03 エージェント工房（操作動画 15秒）" data-ic="chart"><div class="pg-inner"><div class="ph-head"><span class="no">09</span><div><h2>管理画面と操作動画</h2><div class="phsub"><svg class="ic"><use href="#i-chart"/></svg>S03 エージェント工房（操作動画 15秒）</div></div></div><div class="demo rv" id="d-lab">
+    <div class="side"><div class="sno">S03 ・ 操作動画 15秒</div><div class="ch"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-factory"/></svg></div><b>エージェント工房</b></div>
+      <h5><svg class="ic"><use href="#i-eye"/></svg>表示するもの</h5><ul><li>テンプレート一覧、作成ウィザード（5段階）</li><li>リスクレベルの自動判定と根拠</li></ul>
+      <h5><svg class="ic"><use href="#i-cursor"/></svg>主な操作</h5><ul><li>テンプレート選択 → 基本情報 → 道具の選択</li><li>リスク判定を確認して審査に提出（内容を固定）</li></ul></div>
+    <div class="player" data-demo="lab"></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p09-lend" data-ch="c09" data-chno="09" data-cht="管理画面と操作動画" data-sub="S04 受払・承認（操作動画 15秒）" data-ic="chart"><div class="pg-inner"><div class="ph-head"><span class="no">09</span><div><h2>管理画面と操作動画</h2><div class="phsub"><svg class="ic"><use href="#i-chart"/></svg>S04 受払・承認（操作動画 15秒）</div></div></div><div class="demo rv" id="d-lend">
+    <div class="side"><div class="sno">S04 ・ 操作動画 15秒</div><div class="ch"><div class="icbox" style="--c:var(--cyan)"><svg class="ic"><use href="#i-swap"/></svg></div><b>受払・承認</b></div>
+      <h5><svg class="ic"><use href="#i-eye"/></svg>表示するもの</h5><ul><li>承認キュー（新規登録・利用申請・権限変更・返却）</li><li>権限の差分、審査チェックリスト</li></ul>
+      <h5><svg class="ic"><use href="#i-cursor"/></svg>主な操作</h5><ul><li>チェックして承認／差し戻し</li><li>Agent IDと短時間の鍵を発行し、台帳に記録</li></ul></div>
+    <div class="player" data-demo="lend"></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p09-pol" data-ch="c09" data-chno="09" data-cht="管理画面と操作動画" data-sub="S05 権限・ポリシー（操作動画 15秒）" data-ic="chart"><div class="pg-inner"><div class="ph-head"><span class="no">09</span><div><h2>管理画面と操作動画</h2><div class="phsub"><svg class="ic"><use href="#i-chart"/></svg>S05 権限・ポリシー（操作動画 15秒）</div></div></div><div class="demo rv" id="d-pol">
+    <div class="side"><div class="sno">S05 ・ 操作動画 15秒</div><div class="ch"><div class="icbox" style="--c:var(--amber)"><svg class="ic"><use href="#i-policy"/></svg></div><b>権限・ポリシー</b></div>
+      <h5><svg class="ic"><use href="#i-eye"/></svg>表示するもの</h5><ul><li>レベル別の判定ルール、追加ルール</li><li>影響確認の結果（判定が変わる件数）</li></ul>
+      <h5><svg class="ic"><use href="#i-cursor"/></svg>主な操作</h5><ul><li>ルールを追加・オン／オフ</li><li>過去の記録で影響を確認してから適用（元に戻せる）</li></ul></div>
+    <div class="player" data-demo="pol"></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p09-mon" data-ch="c09" data-chno="09" data-cht="管理画面と操作動画" data-sub="S06 実行監視（操作動画 15秒）" data-ic="chart"><div class="pg-inner"><div class="ph-head"><span class="no">09</span><div><h2>管理画面と操作動画</h2><div class="phsub"><svg class="ic"><use href="#i-chart"/></svg>S06 実行監視（操作動画 15秒）</div></div></div><div class="demo rv" id="d-mon">
+    <div class="side"><div class="sno">S06 ・ 操作動画 15秒</div><div class="ch"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-eye"/></svg></div><b>実行監視</b></div>
+      <h5><svg class="ic"><use href="#i-eye"/></svg>表示するもの</h5><ul><li>関所を通った全操作（ライブ）</li><li>1件の仕事の流れ（依頼者→エージェント→関所→道具）</li></ul>
+      <h5><svg class="ic"><use href="#i-cursor"/></svg>主な操作</h5><ul><li>拒否された操作の理由を確認</li><li>記録の改ざんチェック</li></ul></div>
+    <div class="player" data-demo="mon"></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p09-sec" data-ch="c09" data-chno="09" data-cht="管理画面と操作動画" data-sub="S07 脆弱性一斉調査（操作動画 15秒）" data-ic="chart"><div class="pg-inner"><div class="ph-head"><span class="no">09</span><div><h2>管理画面と操作動画</h2><div class="phsub"><svg class="ic"><use href="#i-chart"/></svg>S07 脆弱性一斉調査（操作動画 15秒）</div></div></div><div class="demo rv" id="d-sec">
+    <div class="side"><div class="sno">S07 ・ 操作動画 15秒</div><div class="ch"><div class="icbox" style="--c:var(--red)"><svg class="ic"><use href="#i-radar"/></svg></div><b>脆弱性一斉調査</b></div>
+      <h5><svg class="ic"><use href="#i-eye"/></svg>表示するもの</h5><ul><li>調査対象（WindowsクライアントPCは選べない）</li><li>各調査エージェントの進み具合、優先度別の件数</li></ul>
+      <h5><svg class="ic"><use href="#i-cursor"/></svg>主な操作</h5><ul><li>受け身の調査で一斉開始</li><li>報告書を確認してAppSuite・Teamsへ配信</li></ul></div>
+    <div class="player" data-demo="sec"></div>
+  </div>
+
+  </div></section>
+<section class="page " id="p09-kill" data-ch="c09" data-chno="09" data-cht="管理画面と操作動画" data-sub="S08 緊急停止（操作動画 15秒）" data-ic="chart"><div class="pg-inner"><div class="ph-head"><span class="no">09</span><div><h2>管理画面と操作動画</h2><div class="phsub"><svg class="ic"><use href="#i-chart"/></svg>S08 緊急停止（操作動画 15秒）</div></div></div><div class="demo rv" id="d-kill">
+    <div class="side"><div class="sno">S08 ・ 操作動画 15秒</div><div class="ch"><div class="icbox" style="--c:var(--red)"><svg class="ic"><use href="#i-stop"/></svg></div><b>緊急停止</b></div>
+      <h5><svg class="ic"><use href="#i-eye"/></svg>表示するもの</h5><ul><li>異常の検知内容（ふだんとの比較）</li><li>停止処理の進み具合と完了までの時間</li></ul>
+      <h5><svg class="ic"><use href="#i-cursor"/></svg>主な操作</h5><ul><li>停止範囲を選んで、理由を残して停止</li><li>原因確認のあと再開を申請</li></ul></div>
+    <div class="player" data-demo="kill"></div>
+  </div>
+</div></section>
+<section class="page " id="p10-1" data-ch="c10" data-chno="10" data-cht="役割と権限" data-sub="8つの役割" data-ic="users"><div class="pg-inner"><div class="ph-head"><span class="no">10</span><div><h2>役割と権限</h2><div class="phsub"><svg class="ic"><use href="#i-users"/></svg>8つの役割</div></div></div>
+  
+  <p class="intro">「作る人」「承認する人」「動かす人」「調べる人」を分け、1人に権限が集まらないようにします。</p>
+  <div class="grid g4">
+    <div class="card rv"><div class="ch"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-gear"/></svg></div><b>基盤管理者</b></div><p class="small sub">情報システム。基盤の運用、ポリシーの適用、緊急停止の実行。</p></div>
+    <div class="card rv d1"><div class="ch"><div class="icbox" style="--c:var(--teal)"><svg class="ic"><use href="#i-code"/></svg></div><b>エージェント開発者</b></div><p class="small sub">工房で作成・版の更新。自分で承認はできない。</p></div>
+    <div class="card rv d2"><div class="ch"><div class="icbox" style="--c:var(--amber)"><svg class="ic"><use href="#i-user"/></svg></div><b>エージェント責任者</b></div><p class="small sub">業務部門。用途・権限の妥当性、日々の確認、棚卸し。</p></div>
+    <div class="card rv d3"><div class="ch"><div class="icbox" style="--c:var(--violet)"><svg class="ic"><use href="#i-check"/></svg></div><b>承認者</b></div><p class="small sub">申請の承認。L4は2名（業務側＋情報システム側）。</p></div>
+    <div class="card rv"><div class="ch"><div class="icbox" style="--c:var(--red)"><svg class="ic"><use href="#i-shield"/></svg></div><b>セキュリティ担当</b></div><p class="small sub">脆弱性一斉調査の計画・実行・報告、優先度の判断。</p></div>
+    <div class="card rv d1"><div class="ch"><div class="icbox" style="--c:#64748b"><svg class="ic"><use href="#i-book"/></svg></div><b>監査担当</b></div><p class="small sub">記録の閲覧・証跡の出力のみ。変更はできない。</p></div>
+    <div class="card rv d2"><div class="ch"><div class="icbox" style="--c:var(--cyan)"><svg class="ic"><use href="#i-users"/></svg></div><b>利用者</b></div><p class="small sub">カタログからの利用申請、エージェントの利用、異常の報告。</p></div>
+    <div class="card rv d3"><div class="ch"><div class="icbox" style="--c:var(--blue)"><svg class="ic"><use href="#i-agent"/></svg></div><b>エージェント</b></div><p class="small sub">独自のIDを持つ「利用者」として扱い、依頼者の権限を超えない。</p></div>
+  </div>
+  </div></section>
+<section class="page " id="p10-2" data-ch="c10" data-chno="10" data-cht="役割と権限" data-sub="作業ごとの分担" data-ic="users"><div class="pg-inner"><div class="ph-head"><span class="no">10</span><div><h2>役割と権限</h2><div class="phsub"><svg class="ic"><use href="#i-users"/></svg>作業ごとの分担</div></div></div><table class="tbl rv">
+    <tr><th>作業</th><th>基盤管理者</th><th>開発者</th><th>責任者</th><th>承認者</th><th>セキュリティ</th><th>監査</th></tr>
+    <tr><td>エージェントの作成・版の更新</td><td>確認</td><td>実施</td><td>相談</td><td>—</td><td>相談</td><td>閲覧</td></tr>
+    <tr><td>登録・利用の承認</td><td>実施（L2以上）</td><td>—</td><td>相談</td><td>実施</td><td>相談</td><td>閲覧</td></tr>
+    <tr><td>ポリシーの変更</td><td>実施</td><td>—</td><td>通知</td><td>承認</td><td>相談</td><td>閲覧</td></tr>
+    <tr><td>脆弱性一斉調査</td><td>支援</td><td>—</td><td>通知</td><td>—</td><td>実施</td><td>閲覧</td></tr>
+    <tr><td>修正の本番適用（L4）</td><td>実施</td><td>支援</td><td>承認</td><td>承認</td><td>確認</td><td>閲覧</td></tr>
+    <tr><td>緊急停止</td><td>実施</td><td>申請可</td><td>申請可</td><td>—</td><td>申請可</td><td>閲覧</td></tr>
+  </table>
+</div></section>
+<section class="page " id="p11" data-ch="c11" data-chno="11" data-cht="脅威と対策" data-sub="" data-ic="lock"><div class="pg-inner"><div class="ph-head"><span class="no">11</span><div><h2>脅威と対策</h2></div></div>
+  
+  <p class="intro">エージェントを1か所に集めると管理はしやすくなりますが、基盤そのものが重要な攻撃対象になります。主な脅威と対策を整理します（OWASP「Top 10 for Agentic Applications」などの公開情報を参考にしています）。</p>
+  <table class="tbl rv">
+    <tr><th>脅威</th><th>起きること</th><th>対策</th></tr>
+    <tr><td><b>いたずらの命令</b></td><td>文書・ログ・脆弱性情報の説明文に紛れた命令で、エージェントがだまされる</td><td>外部の文字列はデータとして扱う／道具の呼び出しは関所で毎回判定／L3以上は人の承認</td></tr>
+    <tr><td><b>権限の持ちすぎ</b></td><td>乗っ取られたときに被害が広がる</td><td>最小権限／依頼者の権限を超えない／鍵は都度発行・短時間で失効／四半期の棚卸し</td></tr>
+    <tr><td><b>調査エージェントの乗っ取り</b></td><td>全システムへの入口として悪用される</td><td>読み取り専用／専用の区画／調査と修正の分離／操作の常時記録と異常検知</td></tr>
+    <tr><td><b>野良エージェント</b></td><td>台帳外のエージェントが社内データにつながる</td><td>関所を通らない通信は遮断／台帳外の検出／工房以外での作成を規程で禁止</td></tr>
+    <tr><td><b>道具・部品の汚染</b></td><td>MCPサーバやプラグインに悪い仕組みが紛れ込む</td><td>審査済みカタログのみ／版とハッシュの固定／SEC-04で定期確認</td></tr>
+    <tr><td><b>暴走・大量処理</b></td><td>同じ操作の繰り返しで業務やコストに影響</td><td>流量制限・予算上限／異常検知で自動停止</td></tr>
+    <tr><td><b>記録の改ざん</b></td><td>不正の痕跡が消される</td><td>ハッシュの鎖／別の場所に保管／監査担当は閲覧のみ</td></tr>
+    <tr><td><b>調査による障害</b></td><td>能動スキャンで本番が止まる・遅くなる</td><td>受け身の調査から始める／時間帯・強度の承認／事前告知</td></tr>
+    <tr><td><b>契約・法令との不整合</b></td><td>ベンダー管理機器の無断診断、記録の扱いの問題</td><td>契約確認と事前合意／記録の保管期間と目的を明示／働く人への説明</td></tr>
+  </table>
+</div></section>
+<section class="page " id="p12-1" data-ch="c12" data-chno="12" data-cht="技術構成案" data-sub="3つの進め方" data-ic="gear"><div class="pg-inner"><div class="ph-head"><span class="no">12</span><div><h2>技術構成案</h2><div class="phsub"><svg class="ic"><use href="#i-gear"/></svg>3つの進め方</div></div></div>
+  
+  <p class="intro">Microsoft 365・Entra IDを使っている環境を前提に、「IDと台帳はMicrosoft、関所とセキュリティ調査は自社」というハイブリッドを候補にします。</p>
+  <div class="grid g3 opts">
+    <div class="card rv"><h4><svg class="ic"><use href="#i-cloud"/></svg>案A：Microsoft中心</h4><p class="small sub">Agent 365（台帳・統制）＋ Entra Agent ID（ID・アクセス制御）で揃える。</p><ul class="dots small"><li>◎ 既存のEntra ID運用に乗る</li><li>△ ライセンス費用が利用者数に比例</li><li>△ 社内独自の受払・脆弱性調査は別途必要</li></ul></div>
+    <div class="card rv d1 rec"><h4><svg class="ic"><use href="#i-layers"/></svg>案C：ハイブリッド</h4><p class="small sub">ID（と必要に応じて台帳）はMicrosoft、関所・受払画面・調査エージェントは自社で作る。</p><ul class="dots small"><li>◎ IDの統制は既存の仕組みを活用</li><li>◎ 受払・調査は自社の運用に合わせられる</li><li>△ 2つの仕組みのつなぎ込みが必要</li></ul></div>
+    <div class="card rv d2"><h4><svg class="ic"><use href="#i-code"/></svg>案B：自社構築</h4><p class="small sub">台帳・ID連携・関所・画面をすべて自社で作る。</p><ul class="dots small"><li>◎ 自由度が高い</li><li>△ ID管理まで作るのは負担が大きい</li><li>△ 維持する人員が必要</li></ul></div>
+  </div>
+  <div class="note rv">Microsoftは、Agent 365をエージェントの統一された台帳・統制の場とし、エージェントのIDと条件付きアクセスはEntraで管理する形に整理しています。Microsoft Entra Agent IDは一般提供されており、Microsoft以外のエージェント（AWS・GCP・n8nなど）を接続する方式も示されています。Agent 365の価格は、公式ページで米国価格「1ユーザーあたり月額15ドル（年払い）」と表示されています（2026年11月時点）。日本での価格・提供形態・必要なライセンスは採用時に確認します。</div>
+  </div></section>
+<section class="page " id="p12-2" data-ch="c12" data-chno="12" data-cht="技術構成案" data-sub="部品と候補" data-ic="gear"><div class="pg-inner"><div class="ph-head"><span class="no">12</span><div><h2>技術構成案</h2><div class="phsub"><svg class="ic"><use href="#i-gear"/></svg>部品と候補</div></div></div><table class="tbl rv">
+    <tr><th>部品</th><th>候補（例）</th><th>備考</th></tr>
+    <tr><td>ID（社員証）</td><td>Microsoft Entra Agent ID</td><td>条件付きアクセス・ライフサイクル管理・責任者の割当</td></tr>
+    <tr><td>台帳</td><td>Microsoft Agent 365 の台帳 ／ 自社の台帳</td><td>受払（貸出・返却）の情報は自社側で持つ</td></tr>
+    <tr><td>関所・判定役</td><td>MCPゲートウェイ ＋ Open Policy Agent（OPA）</td><td>すべての操作を通す。判定できないときは止める</td></tr>
+    <tr><td>委任の鍵</td><td>OAuth 2.0 トークン交換（RFC 8693）の考え方</td><td>依頼者の権限の範囲で、短時間だけ有効な鍵</td></tr>
+    <tr><td>実行環境</td><td>Linuxのコンテナによる隔離環境</td><td>業務用と調査用でネットワーク区画を分ける</td></tr>
+    <tr><td>鍵の金庫</td><td>Azure Key Vault 等</td><td>都度発行・自動失効・利用記録</td></tr>
+    <tr><td>記録</td><td>OpenTelemetry（生成AIの記録規約）＋ ログ基盤</td><td>Trace IDで追跡、ハッシュの鎖で改ざん検知</td></tr>
+    <tr><td>脆弱性情報</td><td>JVN iPedia・NVD・CISA KEV・FIRST EPSS</td><td>公開情報を定期取得し、取得日時を記録</td></tr>
+    <tr><td>既存の診断ツール</td><td>依存関係・SBOM診断、ネットワーク脆弱性診断、M365の推奨設定の確認（例）</td><td>エージェントの「道具」として登録して使う</td></tr>
+    <tr><td>報告・通知</td><td>desknet's NEO AppSuite・Microsoft Teams</td><td>既存のヘルプデスク・対応記録の流れに合わせる</td></tr>
+    <tr><td>管理画面</td><td>自社構築のWebUI（9章の10画面）</td><td>Entra IDでサインイン、役割ごとに表示を変える</td></tr>
+  </table>
+  <div class="note warn rv"><b>社内規程との関係：</b>社内のAI利用は特定のサービスに限られています。本基盤とそこで使うAIモデルを「生成AI利用ガイドライン」上どう位置付けるか、所管部署と事前に調整します。</div>
+</div></section>
+<section class="page " id="p13" data-ch="c13" data-chno="13" data-cht="既存構想との関係" data-sub="" data-ic="link"><div class="pg-inner"><div class="ph-head"><span class="no">13</span><div><h2>既存構想との関係</h2></div></div>
+  
+  <p class="intro">これまでWGで検討してきた3つの構想を、本基盤の部品として束ねます。重複して作らないことが目的です。</p>
+  <div class="rel rv">
+    <div class="src">
+      <div class="card"><h4><svg class="ic" style="color:var(--amber)"><use href="#i-key"/></svg>AIエージェント統制基盤 企画構想案 V1.0</h4><span class="small sub">ID・権限判定・関所・記録・停止 → 本基盤の「縛る・見張る・止める」</span></div>
+      <div class="card"><h4><svg class="ic" style="color:var(--teal)"><use href="#i-policy"/></svg>G-AGRAP（グループ横断AIガバナンス・リスク審査）</h4><span class="small sub">AI利用申請・リスク評価・審査承認 → 本基盤の「配る（受払）」の審査部分</span></div>
+      <div class="card"><h4><svg class="ic" style="color:var(--violet)"><use href="#i-bug"/></svg>自動セキュリティ対応適用システム</h4><span class="small sub">CVE情報の取得 → 該当システムの特定 → 対応 → 本基盤の「守る」</span></div>
+    </div>
+    <div class="mid"><svg viewBox="0 0 60 300" aria-hidden="true"><g stroke="var(--blue)" stroke-width="2.4" fill="none"><path class="flowline" d="M0 50 C40 50 30 150 60 150"/><path class="flowline" d="M0 150 H60"/><path class="flowline" d="M0 250 C40 250 30 150 60 150"/></g></svg></div>
+    <div class="dst"><svg class="ic"><use href="#i-hub"/></svg><h3 style="color:#fff;margin:8px 0">Agent Hub</h3><p style="margin:0;color:#dbeafe;font-size:14.5px">作る・配る・縛る・見張る・止める ＋ 守る を1つの基盤と1つの管理画面で。<br>各構想で作ったサンプルの画面や流れは、本基盤の画面設計にそのまま引き継ぎます。</p></div>
+  </div>
+</div></section>
+<section class="page " id="p14" data-ch="c14" data-chno="14" data-cht="導入ロードマップ" data-sub="" data-ic="rocket"><div class="pg-inner"><div class="ph-head"><span class="no">14</span><div><h2>導入ロードマップ</h2></div></div>
+  
+  <p class="intro">小さく始めて、効果と安全を確かめながら広げます。期間は目安で、WGでの検討と体制で調整します。</p>
+  <div class="road rv" id="road">
+    <div class="fillbar"></div>
+    <div class="ph" style="--c:#64748b"><div class="dotp">0</div><div class="card"><b>Phase 0 準備</b><br><span class="small sub">目安 1〜2か月</span><ul class="dots small"><li>いま動いているAI・自動化の棚卸し</li><li>生成AI利用ガイドラインとの整合</li><li>ネットワーク機器のベンダー契約の確認</li><li>調査対象の資産リストの整備</li></ul><span class="tag">終了条件：対象範囲と承認者が決まる</span></div></div>
+    <div class="ph" style="--c:var(--blue)"><div class="dotp">1</div><div class="card"><b>Phase 1 試行</b><br><span class="small sub">目安 3か月</span><ul class="dots small"><li>台帳・カタログ・受払（S01〜S04）</li><li>5〜10体で登録〜停止を通しで試す</li><li>読み取り専用の脆弱性調査（Linux・AIで作ったシステム）</li></ul><span class="tag">終了条件：全試行エージェントが台帳に載り、停止の訓練ができる</span></div></div>
+    <div class="ph" style="--c:var(--teal)"><div class="dotp">2</div><div class="card"><b>Phase 2 拡大</b><br><span class="small sub">目安 3〜6か月</span><ul class="dots small"><li>関所・判定役・ポリシー画面（S05・S06）</li><li>SaaS設定診断、ネットワーク機器（合意後）</li><li>監査ログ出力（S09）</li></ul><span class="tag">終了条件：関所を通らない通信がなくなる</span></div></div>
+    <div class="ph" style="--c:var(--violet)"><div class="dotp">3</div><div class="card"><b>Phase 3 高度化</b><br><span class="small sub">Phase 2 の評価後</span><ul class="dots small"><li>修正案の自動作成 → 承認 → 段階適用</li><li>グループ会社への展開（G-AGRAP連携）</li><li>能動スキャンの計画的な実施</li></ul><span class="tag">終了条件：WGと経営層で判断</span></div></div>
+  </div>
+</div></section>
+<section class="page " id="p15" data-ch="c15" data-chno="15" data-cht="効果と指標" data-sub="" data-ic="flag"><div class="pg-inner"><div class="ph-head"><span class="no">15</span><div><h2>効果と指標</h2></div></div>
+  
+  <p class="intro">数値は目標の例です。現状の値はPhase 0の棚卸しで測り、そこから目標を決め直します。</p>
+  <div class="grid g3 kpi2">
+    <div class="card rv"><b class="num" data-count="100" data-suf="%">0</b><b>台帳への登録率</b><br><span class="small sub">関所を通るエージェントはすべて台帳に載っている</span></div>
+    <div class="card rv d1"><b class="num" data-count="100" data-suf="%">0</b><b>責任者の割当</b><br><span class="small sub">責任者と代わりの人が決まっていないエージェントは0</span></div>
+    <div class="card rv d2"><b class="num" data-count="1" data-pre="" data-suf="分以内">0</b><b>緊急停止</b><br><span class="small sub">停止の判断から、鍵の失効・遮断の完了まで</span></div>
+    <div class="card rv"><b class="num" data-count="24" data-suf="時間以内">0</b><b>緊急の脆弱性の該当判定</b><br><span class="small sub">悪用実績のある脆弱性の公開から、社内の該当有無の判定まで</span></div>
+    <div class="card rv d1"><b class="num" data-count="4" data-pre="年" data-suf="回">0</b><b>権限の棚卸し</b><br><span class="small sub">四半期ごとに全エージェントの権限を見直す</span></div>
+    <div class="card rv d2"><b class="num" data-count="0" data-suf="体">0</b><b>台帳外のエージェント</b><br><span class="small sub">関所を通らない通信の検知と遮断</span></div>
+  </div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card rv"><h4><svg class="ic" style="color:var(--teal)"><use href="#i-check"/></svg>業務への効果</h4><ul class="dots small"><li>各システムでのエージェント開発の重複がなくなる</li><li>テンプレート化で、新しいエージェントを早く安全に用意できる</li><li>脆弱性情報の確認作業が自動化され、担当者は判断と対応に集中できる</li></ul></div>
+    <div class="card rv d1"><h4><svg class="ic" style="color:var(--violet)"><use href="#i-shield"/></svg>統制への効果</h4><ul class="dots small"><li>ISO 27001・J-SOXの証跡を同じ形で出せる</li><li>「誰が・何に・どこまで」を説明できる</li><li>脆弱性への対応状況を経営層へ定期的に報告できる</li></ul></div>
+  </div>
+</div></section>
+<section class="page " id="p16" data-ch="c16" data-chno="16" data-cht="費用の考え方" data-sub="" data-ic="money"><div class="pg-inner"><div class="ph-head"><span class="no">16</span><div><h2>費用の考え方</h2></div></div>
+  
+  <p class="intro">見積もりの前に、費用の項目と、費用を左右する要素を整理します。金額はPhase 0で確認します。</p>
+  <div class="grid g3">
+    <div class="card rv"><h4><svg class="ic" style="color:var(--blue)"><use href="#i-money"/></svg>ライセンス</h4><ul class="dots small"><li>Agent 365／Entra Agent IDの要否と対象ユーザーの範囲</li><li>AIモデルの利用料（実行回数に比例）</li><li>既存診断ツールの追加ライセンス</li></ul></div>
+    <div class="card rv d1"><h4><svg class="ic" style="color:var(--teal)"><use href="#i-server"/></svg>基盤・構築</h4><ul class="dots small"><li>実行環境・ログ基盤・鍵の金庫</li><li>関所と管理画面の構築（内製／委託）</li><li>既存システムとのつなぎ込み</li></ul></div>
+    <div class="card rv d2"><h4><svg class="ic" style="color:var(--violet)"><use href="#i-users"/></svg>運用</h4><ul class="dots small"><li>基盤管理・承認・棚卸しの工数</li><li>脆弱性対応の判断と実施の工数</li><li>外部診断（年次など）との役割分担</li></ul></div>
+  </div>
+  <div class="note rv">費用を最も左右するのは「対象ユーザーの範囲」と「エージェントの実行回数」です。Phase 1は対象を絞り、実測した利用量から全社展開の費用を見積もります。</div>
+</div></section>
+<section class="page " id="p17" data-ch="c17" data-chno="17" data-cht="リスク・WGで決めること" data-sub="" data-ic="policy"><div class="pg-inner"><div class="ph-head"><span class="no">17</span><div><h2>リスク・WGで決めること</h2></div></div>
+  
+  <div class="grid g2">
+    <div class="card rv"><h4><svg class="ic" style="color:var(--red)"><use href="#i-alert"/></svg>しくみの限界（正直に知っておくこと）</h4><ul class="dots small"><li><b>すべてのAIを見つけられるとは限らない：</b>関所や通信の記録から探しますが、完全には約束できません。</li><li><b>クラウドサービスの中のAIは見える範囲が限られる：</b>サービスが出す記録の範囲でしか分かりません。</li><li><b>止めても、始まったことを取り消せるとは限らない：</b>鍵の期限を短くし、取り消せる作り方を組み合わせます。</li><li><b>AIの判定は誤ることがある：</b>根拠を必ず添え、重要な判断は人が行います。</li><li><b>基盤が止まると全エージェントが止まる：</b>基盤自体の冗長化と、止まったときの手順（BCP）を用意します。</li></ul></div>
+    <div class="card rv d1"><h4><svg class="ic" style="color:var(--blue)"><use href="#i-users"/></svg>WGで決めること</h4><ul class="dots small"><li>最初に台帳へ載せるエージェントと、試行の範囲（5〜10体）</li><li>リスクレベルの線引き（件数・本番か・個人情報）と承認者・代わりの人</li><li>脆弱性一斉調査の対象・頻度・時間帯、能動スキャンの可否</li><li>ネットワーク機器ベンダーとの合意内容</li><li>記録の保管期間と保管場所（業務・法令・契約・監査の決まりから）</li><li>基盤と台帳を持つ部署、DX推進部との役割分担</li><li>案A／B／Cのどれで進めるか（ライセンスと費用の確認後）</li><li>エージェントの記録の扱いについての、働く人への説明</li></ul></div>
+  </div>
+</div></section>
+<section class="page " id="p18" data-ch="c18" data-chno="18" data-cht="次にやること" data-sub="" data-ic="arrow"><div class="pg-inner"><div class="ph-head"><span class="no">18</span><div><h2>次にやること</h2></div></div>
+  
+  <ol class="next rv">
+    <li><div><b>WGでこの構想案を確認する</b><span>9章の操作動画を見ながら、会社に合うか、足りない画面や機能はないかを話し合います。</span></div></li>
+    <li><div><b>いま動いているAI・自動化の棚卸し</b><span>Copilot、各部署で試しているAI、自分たちで作ったエージェントや自動化を書き出し、台帳の最初の版にします。</span></div></li>
+    <li><div><b>調査対象の資産リストとベンダー契約の確認</b><span>Linux・オンプレミスサーバ・AIで作ったシステム・SaaS・ネットワーク機器を洗い出し、診断の可否を確認します。</span></div></li>
+    <li><div><b>ガイドライン上の位置付けを調整する</b><span>生成AI利用ガイドラインの所管部署と、本基盤とAIモデルの扱いを相談します。</span></div></li>
+    <li><div><b>ライセンスと費用の確認</b><span>Entra Agent ID・Agent 365の提供形態と日本での価格、既存ライセンスとの関係を確認します。</span></div></li>
+    <li><div><b>オフラインのサンプルアプリで画面を固める</b><span>9章の10画面を、さわれる完全オフラインのサンプルにして、利用者の意見を集めます。</span></div></li>
+  </ol>
+</div></section>
+<section class="page " id="p19" data-ch="c19" data-chno="19" data-cht="用語集" data-sub="" data-ic="book"><div class="pg-inner"><div class="ph-head"><span class="no">19</span><div><h2>用語集</h2></div></div>
+  
+  <div class="card rv"><dl class="glo">
+    <dt>AIエージェント</dt><dd>指示を受けて、調べる・考える・道具を使う、を自分で順番に進めるAI</dd>
+    <dt>受払（うけはらい）</dt><dd>エージェントを申請・審査・貸出・返却・廃止する一連の流れ</dd>
+    <dt>Agent ID</dt><dd>エージェントごとに付ける番号。エージェントの「社員証」</dd>
+    <dt>最小権限</dt><dd>仕事に必要な分だけの権限を渡すこと</dd>
+    <dt>関所（ゲートウェイ）</dt><dd>エージェントの操作が必ず通る場所。通るたびにIDと権限をチェックする</dd>
+    <dt>判定役（ポリシーエンジン）</dt><dd>ルールに照らして「許可／拒否／人に確認」を決める部品</dd>
+    <dt>MCP</dt><dd>AIが道具やデータにつながるための共通のつなぎ方（Model Context Protocol）</dd>
+    <dt>Trace ID</dt><dd>1つの仕事に付ける番号。複数のシステムをまたいでも同じ仕事として追える</dd>
+    <dt>ハッシュの鎖</dt><dd>記録1件ごとに「指紋」を付け、前の記録の指紋も入れてつなぐ方法。書き換えると分かる</dd>
+    <dt>Fail Closed</dt><dd>判定ができないときは「止める」ほうを選ぶこと</dd>
+    <dt>プロンプトインジェクション</dt><dd>資料や画面に紛れ込ませた命令で、AIをだまして操作させる攻撃</dd>
+    <dt>CVE／JVN／NVD</dt><dd>脆弱性に付く番号と、その情報を公開しているデータベース（JVNは日本、NVDは米国）</dd>
+    <dt>KEV</dt><dd>米国CISAが公開している「実際に悪用が確認された脆弱性」の一覧</dd>
+    <dt>EPSS</dt><dd>脆弱性が今後悪用される見込みを数値で示す指標（FIRSTが公開）</dd>
+    <dt>CVSS</dt><dd>脆弱性の深刻度を表す共通の物差し</dd>
+    <dt>SBOM</dt><dd>ソフトウェアに含まれる部品（ライブラリ）の一覧</dd>
+    <dt>受け身の調査／能動スキャン</dt><dd>版情報や設定を読み取るだけの調査／実際に通信を送って弱点を探す診断</dd>
+    <dt>キルスイッチ</dt><dd>エージェントをすぐに止める仕組み</dd>
+  </dl></div>
+</div></section>
+<section class="page " id="ref" data-ch="cref" data-chno="※" data-cht="参考資料・注記" data-sub="" data-ic="doc"><div class="pg-inner"><div class="ph-head"><span class="no">※</span><div><h2>参考資料・注記</h2></div></div><div class="card refcard rv">
+    <p><b>AIエージェント統合管理基盤（Agent Hub）企画構想案 V1.1</b>（2026年11月21日・ワーキンググループ検討用）</p>
+    <p>本書のリスクレベル・優先度の物差し・期間・指標は社内での設計例で、国際標準やメーカーの初期設定ではありません。操作動画と画面に表示している名称・番号・件数・時刻はすべて架空のデモデータです（CVE-DEMO-0001 などは実在しません）。製品・サービスの提供状況、価格、ライセンスは変わるため、採用時に公式情報を確認します。本書はAIを活用して作成しています。</p>
+    <p><b>社内の資料</b></p>
+    <ol>
+      <li>みらい建設工業「生成AI利用ガイドライン」（2026年5月1日施行）</li>
+      <li>「生成AI利用に関する方針の件」（2026年7月1日）</li>
+      <li>AIエージェント統制基盤 企画構想案 V1.0（2026年10月13日）／G-AGRAP Phase 1 シミュレーション版／自動セキュリティ対応適用システム構想</li>
+    </ol>
+    <p><b>参考にした公開情報</b></p>
+    <ol>
+      <li>Microsoft Learn「Agent registry convergence with Microsoft Agent 365」 https://learn.microsoft.com/entra/agent-id/agent-registry-convergence</li>
+      <li>Microsoft Learn「What's new in Microsoft Entra Agent ID」 https://learn.microsoft.com/en-us/entra/agent-id/whats-new-agent-id</li>
+      <li>Microsoft「Microsoft Entra Agent ID」（Agent 365 の価格表示を含む） https://www.microsoft.com/en-us/security/business/identity-access/microsoft-entra-agent-id</li>
+      <li>OWASP「Top 10 for Agentic Applications for 2026」 https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/</li>
+      <li>NIST NCCoE「Agentic AI Identity and Authorization」 https://pages.nist.gov/nccoe-ai-identity/</li>
+      <li>CISA「Known Exploited Vulnerabilities Catalog」 https://www.cisa.gov/known-exploited-vulnerabilities-catalog</li>
+      <li>JVN iPedia https://jvndb.jvn.jp/ ／ NVD https://nvd.nist.gov/ ／ FIRST EPSS https://www.first.org/epss/</li>
+      <li>Open Policy Agent https://www.openpolicyagent.org/docs ／ RFC 8693 https://www.rfc-editor.org/rfc/rfc8693</li>
+      <li>OpenTelemetry「Semantic conventions for generative AI systems」 https://opentelemetry.io/docs/specs/semconv/gen-ai/</li>
+    </ol>
+</div></div></section>
+    </main>
+  </div>
+</div>
+<script>
+(function(){
+"use strict";
+var I=function(n,c){return '<svg class="ic'+(c?' '+c:'')+'"><use href="#i-'+n+'"/></svg>';};
+
+/* ---------- theme ---------- */
+var root=document.documentElement,KEY='agenthub-theme',mq=window.matchMedia?matchMedia('(prefers-color-scheme: dark)'):null;
+function getPref(){try{return localStorage.getItem(KEY)||'auto';}catch(e){return 'auto';}}
+function setPref(p){try{localStorage.setItem(KEY,p);}catch(e){}}
+function applyTheme(anim){
+  var p=root.getAttribute('data-pref');
+  var t=(p==='dark'||(p==='auto'&&mq&&mq.matches))?'dark':'light';
+  if(anim){root.classList.add('theme-anim');setTimeout(function(){root.classList.remove('theme-anim');},350);}
+  root.setAttribute('data-theme',t);
+  var b=document.getElementById('themeBtn');
+  b.innerHTML=I(p==='dark'?'moon':p==='light'?'sun':'gear')+'<span>'+({light:'ライト',dark:'ダーク',auto:'自動'})[p]+'</span>';
+}
+root.setAttribute('data-pref',getPref());applyTheme(false);
+if(mq&&mq.addEventListener)mq.addEventListener('change',function(){applyTheme(true);});
+document.getElementById('themeBtn').addEventListener('click',function(){
+  var o=['auto','light','dark'],p=root.getAttribute('data-pref');p=o[(o.indexOf(p)+1)%3];
+  root.setAttribute('data-pref',p);setPref(p);applyTheme(true);
+});
+
+/* ---------- helpers ---------- */
+var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+function countUp(el){
+  var to=+el.getAttribute('data-count'),pre=el.getAttribute('data-pre')||'',suf=el.getAttribute('data-suf')||'',st=null,d=1400;
+  if(reduce||to===0){el.textContent=pre+to+suf;return;}
+  el.textContent=pre+'0'+suf;
+  function f(ts){if(!st)st=ts;var p=Math.min(1,(ts-st)/d),e=1-Math.pow(1-p,3);el.textContent=pre+Math.round(to*e)+suf;if(p<1)requestAnimationFrame(f);}
+  requestAnimationFrame(f);
+}
+
+/* ---------- mock app shell ---------- */
+var NAV=[['dash','chart','ダッシュボード'],['cat','catalog','カタログ'],['lab','factory','エージェント工房'],['lend','swap','受払・承認'],['pol','policy','権限・ポリシー'],['mon','eye','実行監視'],['sec','radar','脆弱性一斉調査'],['audit','log','監査ログ'],['kill','stop','緊急停止']];
+function shell(id,title,body){
+  var nav=NAV.map(function(n){return '<div class="a-nav'+(n[0]===id?' on':'')+(n[0]==='kill'?' kill':'')+'">'+I(n[1])+n[2]+'</div>';}).join('');
+  return '<div class="a-side"><div class="a-logo">'+I('hub')+'Agent Hub</div>'+nav+'</div>'+
+    '<div class="a-top"><div class="a-crumb">Agent Hub ／ <b>'+title+'</b></div><div class="a-search">'+I('search')+'検索</div><div class="a-bell">'+I('bell')+'<i class="x-bell">3</i></div><div class="a-user">K</div></div>'+
+    '<div class="a-main">'+body+'</div><div class="a-toast"></div><svg class="a-cursor" viewBox="0 0 24 24"><use href="#i-cursor"/></svg>';
+}
+
+/* ---------- demo definitions ---------- */
+var DEMOS={};
+
+DEMOS.dash={title:'ダッシュボード',html:
+ '<div class="a-h">'+I('chart')+'ダッシュボード<span class="a-sub">2026年11月21日 10:30 時点（デモデータ）</span></div>'+
+ '<div class="kpis">'+
+  '<div class="kpi"><div class="kl">'+I('agent')+'登録エージェント</div><b class="x-k1">0</b><small>体</small></div>'+
+  '<div class="kpi ok"><div class="kl">'+I('check')+'稼働中</div><b class="x-k2">0</b><small>体</small></div>'+
+  '<div class="kpi warn x-kpi3"><div class="kl">'+I('swap')+'承認待ち</div><b class="x-k3">0</b><small>件</small><em class="tipbox">規程QA v1.0 ほか4件 → 受払・承認へ</em></div>'+
+  '<div class="kpi"><div class="kl">'+I('log')+'本日の実行</div><b class="x-k4">0</b><small>回</small></div>'+
+  '<div class="kpi bad"><div class="kl">'+I('bug')+'重大な脆弱性</div><b class="x-k5">0</b><small>件</small></div>'+
+ '</div>'+
+ '<div class="a-row" style="margin-top:10px">'+
+  '<div class="a-card" style="flex:1.35"><div class="ct">'+I('chart')+'実行回数（直近14日）<span class="lgd"><span><i style="background:#2563eb"></i>業務</span><span><i style="background:#0d9488"></i>セキュリティ調査</span></span></div>'+
+   '<svg viewBox="0 0 440 180" class="mchart" preserveAspectRatio="none"><g stroke="var(--a-line)" stroke-width="1"><line x1="0" y1="30" x2="440" y2="30"/><line x1="0" y1="80" x2="440" y2="80"/><line x1="0" y1="130" x2="440" y2="130"/><line x1="0" y1="175" x2="440" y2="175"/></g>'+
+   '<path class="ln x-l1" stroke="#2563eb" d="M0 130 L34 122 L68 128 L101 110 L135 106 L169 114 L203 98 L237 94 L270 100 L304 82 L338 80 L372 74 L406 66 L440 56"/>'+
+   '<path class="ln x-l2" stroke="#0d9488" d="M0 166 L34 164 L68 163 L101 166 L135 160 L169 158 L203 160 L237 156 L270 154 L304 150 L338 148 L372 150 L406 138 L440 96"/></svg>'+
+   '<div style="display:flex;gap:16px;font-size:11px;color:var(--a-mut)"><span>平均 1,060回／日</span><span>拒否 0.4%</span><span>人の承認 37件</span></div></div>'+
+  '<div class="a-card" style="flex:1"><div class="ct">'+I('bell')+'アラート</div>'+
+   '<div class="al newa hide x-new fx"><span class="dot r"></span><div><b>SEC-02：CVE-DEMO-0001 該当 2台</b><small>脆弱性一斉調査 ・ たった今</small></div></div>'+
+   '<div class="al"><span class="dot y"></span><div><b>AG-014：鍵の有効期限まで30分</b><small>受払 ・ 12分前</small></div></div>'+
+   '<div class="al"><span class="dot y"></span><div><b>権限の棚卸し：未実施 3体</b><small>ポリシー ・ 1時間前</small></div></div>'+
+   '<div class="al"><span class="dot g"></span><div><b>ポリシー v13 の適用完了</b><small>ポリシー ・ 昨日</small></div></div>'+
+   '<div class="al"><span class="dot g"></span><div><b>停止訓練（四半期）完了 52秒</b><small>緊急停止 ・ 3日前</small></div></div>'+
+  '</div>'+
+ '</div>'+
+ '<div class="a-drawer x-dr"><div class="dh">'+I('bug')+'アラート詳細 <span class="lv lv4">緊急</span></div>'+
+  '<dl class="dl"><dt>脆弱性</dt><dd>CVE-DEMO-0001（架空）／ Webサーバ部品</dd><dt>該当</dt><dd>業務サーバ 2台（Linux）</dd><dt>根拠</dt><dd>版情報の照合 ＋ 悪用実績あり（KEV掲載相当）</dd><dt>外部公開</dt><dd>なし（社内のみ）</dd><dt>推奨</dt><dd>検証環境で更新 → 本番へ（L4：2名承認）</dd><dt>期限</dt><dd>24時間以内に方針決定</dd><dt>検知</dt><dd>SEC-02 v1.2 ・ Trace tr-91c0</dd></dl>'+
+  '<div class="a-btn pri x-ticket">'+I('send')+'対応チケットを起票</div></div>',
+ script:function(A){
+  A.cap(0,'ダッシュボード：全エージェントの状態をひと目で確認');
+  A.count(200,'.x-k1',0,42,1300);A.count(250,'.x-k2',0,31,1300);A.count(300,'.x-k3',0,5,1000);A.count(350,'.x-k4',0,1284,1500);A.count(400,'.x-k5',0,3,1000);
+  A.add(300,'.ln','draw');
+  A.move(2300,'.x-kpi3',700);A.click(3100,'.x-kpi3',function(q){q('.x-kpi3').classList.add('tip');});
+  A.cap(3200,'数字から、承認待ちなど各画面へ移動できる');
+  A.rem(5200,'.x-kpi3','tip');
+  A.run(5600,function(q){q('.x-new').classList.remove('hide');q('.x-bell').textContent='4';});
+  A.cap(5700,'脆弱性一斉調査の結果がアラートとして届く');
+  A.move(7000,'.x-new',700);A.click(7800,'.x-new',function(q){q('.x-new').classList.add('sel');q('.x-dr').classList.add('open');});
+  A.cap(8100,'該当する機器・根拠・優先度・推奨対応を確認');
+  A.move(10600,'.x-ticket',800);A.click(11500,'.x-ticket');
+  A.toast(11600,'対応チケットをAppSuiteに起票しました（デモ）');
+  A.cap(11800,'そのまま対応チケットを起票 → 承認の流れへ');
+ }};
+
+DEMOS.cat={title:'エージェントカタログ',html:
+ '<div class="a-h">'+I('catalog')+'エージェントカタログ<span class="a-sub">審査済み 42体（デモ）</span></div>'+
+ '<div class="a-row" style="align-items:center"><div class="a-input x-q" data-ph="エージェントを検索（名前・用途・部署）" style="flex:1"></div><span class="chip on">すべて</span><span class="chip">業務</span><span class="chip">IT</span><span class="chip">セキュリティ</span></div>'+
+ '<div class="cgrid">'+
+  card('x-c1','規程 QA 文書','#0d9488','doc','規程QAエージェント','AG-001 ・ 管理本部','lv1','L1','v1.3','★4.6')+
+  card('x-c2','工事 日報 要約','#2563eb','log','工事日報要約','AG-014 ・ 土木本部','lv2','L2','v2.1','★4.4')+
+  card('x-c3','ヘルプデスク 問い合わせ','#0891b2','users','ヘルプデスク一次対応','AG-021 ・ 情報システム','lv1','L1','v3.0','★4.2')+
+  card('x-c4','図面 チェック','#d97706','layers','図面チェック補助','AG-030 ・ 技術本部','lv2','L2','v0.9','★3.9')+
+  card('x-c5','資産 照合 セキュリティ','#7c3aed','server','資産照合','SEC-01 ・ 情報システム','lv2','L2','v1.0','—')+
+  card('x-c6','脆弱性 照合 セキュリティ','#dc2626','bug','脆弱性照合','SEC-02 ・ 情報システム','lv1','L1','v1.2','—')+
+ '</div>'+
+ '<div class="a-card" style="margin-top:10px;display:flex;gap:10px;align-items:center;color:var(--a-mut);font-size:11.5px">'+I('lock')+'審査に通っていないエージェント・道具はカタログに表示されません。利用は申請と承認のあとに有効になります。</div>'+
+ '<div class="a-drawer x-dr"><div class="dh">'+I('log')+'工事日報要約 <span class="lv lv2">L2</span></div>'+
+  '<dl class="dl"><dt>ID・版</dt><dd>AG-014 ・ v2.1（2026-11-02 承認）</dd><dt>責任者</dt><dd>土木本部 工務課（デモ）／代わり：同 課長</dd><dt>使う道具</dt><dd>日報データベース（読取）／ 文書要約</dd><dt>権限</dt><dd class="x-perm">機密データの読み取りのみ ・ 書き込み／外部送信なし</dd><dt>実行環境</dt><dd>隔離環境 ・ 鍵の有効期限 8時間</dd></dl>'+
+  '<div class="a-btn pri x-apply">'+I('swap')+'利用を申請</div>'+
+  '<div class="hide x-form fx"><div class="fl">利用目的</div><div class="a-input x-purpose" data-ph="例：○○現場の週次まとめ"></div><div class="fl">利用期間</div><div class="a-input">2026-12-01 〜 2027-03-31</div><div class="a-btn pri x-send" style="margin-top:10px">'+I('send')+'申請を送信</div></div>'+
+ '</div>',
+ script:function(A){
+  A.cap(0,'カタログ：審査済みのエージェントを選んで使う');
+  A.move(800,'.x-q',700);A.click(1600,'.x-q');A.type(1800,'.x-q','日報',700);
+  A.run(2700,function(q,p,live,qa){qa('.cc').forEach(function(c){if(c.getAttribute('data-k').indexOf('日報')<0)c.classList.add('dim');});});
+  A.cap(2800,'キーワードで絞り込み（未審査のものは出てこない）');
+  A.move(3900,'.x-c2',700);A.click(4700,'.x-c2',function(q){q('.x-c2').classList.add('sel');q('.x-dr').classList.add('open');});
+  A.cap(5000,'権限レベル・責任者・使う道具・版を確認');
+  A.move(5900,'.x-perm',700);A.add(6600,'.x-perm','hl');
+  A.move(8000,'.x-apply',700);A.click(8800,'.x-apply',function(q){q('.x-apply').classList.add('hide');q('.x-form').classList.remove('hide');});
+  A.cap(9000,'利用目的と期間を入力して申請');
+  A.move(9300,'.x-purpose',600);A.click(9950,'.x-purpose');A.type(10100,'.x-purpose','A現場の週次報告まとめ',1300);
+  A.move(11700,'.x-send',700);A.click(12500,'.x-send');
+  A.toast(12600,'利用申請を送信しました → 承認キューへ（デモ）');
+  A.cap(12800,'申請は「受払・承認」画面の承認キューに届く');
+ }};
+function card(cls,k,c,ic,name,sub,lv,lvt,ver,rate){
+  return '<div class="cc '+cls+'" data-k="'+k+'"><div class="ci" style="--c:'+c+'">'+I(ic)+'</div><div><b>'+name+'</b><small>'+sub+'</small><div class="cm"><span class="lv '+lv+'">'+lvt+'</span><span>'+ver+'</span><span>'+rate+'</span></div></div></div>';
+}
+
+DEMOS.lab={title:'エージェント工房',html:
+ '<div class="a-h">'+I('factory')+'エージェント工房<span class="a-sub">新規作成ウィザード</span></div>'+
+ '<div class="wz"><div class="ws on x-s1"><i>1</i>テンプレート</div><div class="ws x-s2"><i>2</i>基本情報</div><div class="ws x-s3"><i>3</i>道具（MCP）</div><div class="ws x-s4"><i>4</i>リスク判定</div><div class="ws x-s5"><i>5</i>審査に提出</div></div>'+
+ '<div class="wp x-p1"><div class="tgr">'+
+  '<div class="tc x-t1"><div class="ci" style="--c:#0d9488">'+I('doc')+'</div><b>社内文書QA</b><small>規程・手順書を検索し、根拠付きで回答</small></div>'+
+  '<div class="tc"><div class="ci" style="--c:#2563eb">'+I('chart')+'</div><b>定型レポート作成</b><small>決まった形式の報告書を下書き</small></div>'+
+  '<div class="tc"><div class="ci" style="--c:#7c3aed">'+I('radar')+'</div><b>システム調査</b><small>読み取り専用で状態を調べて報告</small></div>'+
+  '<div class="tc"><div class="ci" style="--c:#d97706">'+I('policy')+'</div><b>申請書チェック</b><small>記入漏れ・規程違反を指摘</small></div>'+
+ '</div><p class="nt">'+I('lock')+' どのテンプレートにも、記録の出力・関所を通した通信・緊急停止への対応が最初から入っています。</p></div>'+
+ '<div class="wp hide x-p2"><div class="fl">エージェント名</div><div class="a-input x-name" data-ph="名前"></div><div class="fl">目的</div><div class="a-input x-purp" data-ph="何のためのエージェントか"></div>'+
+  '<div class="a-row"><div style="flex:1"><div class="fl">責任者</div><div class="a-input">管理本部 総務課（デモ）</div></div><div style="flex:1"><div class="fl">代わりの人</div><div class="a-input">管理本部 総務課長（デモ）</div></div></div>'+
+  '<div class="fl">使うAIモデル</div><div class="a-input">会社が承認したモデル（生成AI利用ガイドライン準拠）</div></div>'+
+ '<div class="wp hide x-p3"><div class="tlist">'+
+  '<div class="tr x-m1"><span class="chk"></span>'+I('doc')+'<b>規程文書検索</b><span class="op">読取</span><span class="lv lv1">L1</span></div>'+
+  '<div class="tr x-m2"><span class="chk"></span>'+I('layers')+'<b>部署共有フォルダ／規程</b><span class="op">読取</span><span class="lv lv1">L1</span></div>'+
+  '<div class="tr"><span class="chk"></span>'+I('send')+'<b>メール送信</b><span class="op">送信</span><span class="lv lv3">L3</span></div>'+
+  '<div class="tr"><span class="chk"></span>'+I('server')+'<b>業務DB（本番）への書き込み</b><span class="op">書込</span><span class="lv lv4">L4</span></div>'+
+ '</div><p class="nt">選べるのは審査済みの道具だけ。書き込み・送信の道具を選ぶと、リスクレベルが自動で上がります。</p></div>'+
+ '<div class="wp hide x-p4"><div class="meter"><div class="mscale"><span>L0</span><span>L1</span><span>L2</span><span>L3</span><span>L4</span></div><div class="mtrack"></div><div class="mtrack2"><i class="x-mk"></i></div></div>'+
+  '<div class="rv2"><b>判定：<span class="lv lv1">L1</span> 社内データの読み取り（個人情報なし）</b><br><span style="color:var(--a-mut);font-size:11px">→ 利用登録時の承認のみ。実行は自動＋記録。</span></div>'+
+  '<div class="ck"><span class="chk x-r1"></span>個人情報・機密を扱わない</div><div class="ck"><span class="chk x-r2"></span>外部への送信なし</div><div class="ck"><span class="chk x-r3"></span>書き込みなし</div><div class="ck"><span class="chk x-r4"></span>テンプレートの必須部品あり</div></div>'+
+ '<div class="wf"><span class="badge x-st">下書き</span><div class="a-btn x-next">次へ '+I('arrow')+'</div><div class="a-btn pri hide x-submit">'+I('send')+'審査に提出</div></div>',
+ script:function(A){
+  function go(n){return function(q,qa){for(var i=1;i<=5;i++){var s=q('.x-s'+i);s.classList.toggle('on',i===n);s.classList.toggle('done',i<n);var p=q('.x-p'+i);if(p)p.classList.toggle('hide',i!==n);}};}
+  A.cap(0,'工房：エージェントは決まった部品（テンプレート）から作る');
+  A.move(800,'.x-t1',700);A.click(1500,'.x-t1',function(q){q('.x-t1').classList.add('sel');});
+  A.move(2000,'.x-next',600);A.click(2700,'.x-next',go(2));
+  A.cap(2900,'名前・目的・責任者を登録（責任者なしでは作れない）');
+  A.type(3000,'.x-name','規程QAエージェント',900);A.type(4100,'.x-purp','社内規程への質問に、根拠の条文付きで回答',1200);
+  A.move(5500,'.x-next',600);A.click(6100,'.x-next',go(3));
+  A.cap(6300,'使う道具（MCP）は審査済みのものから選ぶ');
+  A.move(6700,'.x-m1 .chk',500);A.click(7300,'.x-m1 .chk',function(q){q('.x-m1 .chk').classList.add('on');});
+  A.move(7700,'.x-m2 .chk',500);A.click(8300,'.x-m2 .chk',function(q){q('.x-m2 .chk').classList.add('on');});
+  A.move(8900,'.x-next',600);A.click(9500,'.x-next',go(4));
+  A.cap(9700,'リスクレベルを自動で判定 → 承認のしかたが決まる');
+  A.run(9800,function(q,p){q('.x-mk').style.left='calc('+(25*p)+'% - 3px)';},1100);
+  A.add(10400,'.x-r1','on');A.add(10700,'.x-r2','on');A.add(11000,'.x-r3','on');A.add(11300,'.x-r4','on');
+  A.run(11500,function(q){q('.x-next').classList.add('hide');q('.x-submit').classList.remove('hide');});
+  A.move(11700,'.x-submit',700);A.click(12500,'.x-submit',function(q,qa){go(5)(q,qa);q('.x-st').textContent='審査中';q('.x-st').classList.add('rev');q('.x-p4').classList.remove('hide');});
+  A.toast(12600,'ソースと設定を固定して、審査に提出しました');
+  A.cap(12800,'提出後は内容を固定（改ざん防止）→ 受払画面で審査');
+ }};
+
+DEMOS.lend={title:'受払・承認',html:
+ '<div class="a-h">'+I('swap')+'受払・承認<span class="a-sub">承認待ち 5件</span></div>'+
+ '<div class="a-row" style="height:448px">'+
+  '<div class="a-card" style="width:290px"><div class="ct">'+I('log')+'承認キュー</div>'+
+   '<div class="qi x-q1"><span class="tagk n">新規登録</span><b>規程QAエージェント v1.0</b><small>管理本部 ・ L1 ・ 5分前</small><span class="qs x-qs1">審査中</span></div>'+
+   '<div class="qi"><span class="tagk u">利用申請</span><b>工事日報要約 v2.1</b><small>土木本部 ・ L2 ・ 20分前</small><span class="qs">審査中</span></div>'+
+   '<div class="qi"><span class="tagk c">権限変更</span><b>ヘルプデスク一次対応</b><small>情報システム ・ L1→L2 ・ 1時間前</small><span class="qs">審査中</span></div>'+
+   '<div class="qi"><span class="tagk n">新規登録</span><b>設定診断 SEC-03 v1.1</b><small>情報システム ・ L2 ・ 2時間前</small><span class="qs">審査中</span></div>'+
+   '<div class="qi"><span class="tagk r">返却</span><b>図面チェック補助 v0.9</b><small>技術本部 ・ 昨日</small><span class="qs">確認待ち</span></div>'+
+  '</div>'+
+  '<div class="a-card" style="flex:1;position:relative"><div class="empty x-empty"><div>'+I('swap')+'左の一覧から申請を選んでください</div></div>'+
+   '<div class="hide x-det fx"><div class="dh">規程QAエージェント v1.0 <span class="lv lv1">L1</span><span class="sub">新規登録 ・ 申請者：管理本部（デモ） ・ テンプレート：社内文書QA</span></div>'+
+    '<div class="ct">追加される権限（差分）</div><div class="diff x-diff"><div class="add">+ 規程文書検索（読み取り）</div><div class="add">+ 部署共有フォルダ／規程（読み取り）</div><div class="keep">= 記録の出力・関所経由の通信（テンプレート標準）</div></div>'+
+    '<div class="ct">審査チェックリスト</div>'+
+    '<div class="ck x-c1"><span class="chk"></span>テンプレートの必須部品が入っている</div><div class="ck x-c2"><span class="chk"></span>使う道具はすべて審査済み</div><div class="ck x-c3"><span class="chk"></span>個人情報・機密を扱わない（L1の範囲）</div><div class="ck x-c4"><span class="chk"></span>責任者と代わりの人が決まっている</div>'+
+    '<div class="acts x-acts"><div class="a-btn">差し戻し</div><div class="a-btn pri x-ok">'+I('check')+'承認する</div></div>'+
+    '<div class="issue hide x-iss"><div class="ir">'+I('key')+'<span>Agent ID</span><code class="x-id"></code></div><div class="ir">'+I('clock')+'<span>鍵の有効期限</span><b>8時間（使うたびに発行）</b></div><div class="ir">'+I('link')+'<span>台帳の記録</span><b class="x-hash" style="font-family:ui-monospace,monospace"></b></div></div>'+
+   '</div></div>'+
+ '</div>',
+ script:function(A){
+  A.cap(0,'受払：申請 → 審査 → 承認 → IDと鍵の発行 を1画面で');
+  A.move(800,'.x-q1',700);A.click(1600,'.x-q1',function(q){q('.x-q1').classList.add('sel');q('.x-empty').classList.add('hide');q('.x-det').classList.remove('hide');});
+  A.cap(1900,'追加される権限を差分で確認');A.add(2300,'.x-diff','hl');
+  A.cap(3700,'審査チェックリストを1つずつ確認');
+  ['1','2','3','4'].forEach(function(n,i){var t=3800+i*900;A.move(t,'.x-c'+n+' .chk',450);A.click(t+500,'.x-c'+n+' .chk',function(q){q('.x-c'+n+' .chk').classList.add('on');});});
+  A.move(7600,'.x-ok',700);A.click(8400,'.x-ok',function(q){q('.x-acts').classList.add('hide');q('.x-iss').classList.remove('hide');});
+  A.cap(8600,'エージェントのID（社員証）と、短時間だけ使える鍵を発行');
+  A.type(8700,'.x-id','agt-7f3a-21c9（デモ）',1100);
+  A.type(10200,'.x-hash','#000482 ← #000481 ✓',900);
+  A.run(11400,function(q){var s=q('.x-qs1');s.textContent='貸出中';s.classList.add('ok');});
+  A.toast(11500,'承認しました。台帳に記録しました（ハッシュの鎖）');
+  A.cap(11800,'結果は台帳と監査ログに自動で記録');
+ }};
+
+DEMOS.pol={title:'権限・ポリシー',html:
+ '<div class="a-h">'+I('policy')+'権限・ポリシー<span class="a-sub">ポリシー v13 適用中</span></div>'+
+ '<div class="a-row">'+
+  '<div class="a-card" style="flex:1.25"><div class="ct">'+I('layers')+'レベル別の判定ルール</div>'+
+   '<table class="mt"><tr><th>レベル</th><th>操作の例</th><th>判定</th></tr>'+
+   '<tr><td><span class="lv lv0">L0</span></td><td>公開情報・規程の検索</td><td>自動</td></tr>'+
+   '<tr><td><span class="lv lv1">L1</span></td><td>社内データ読取（個人情報なし）</td><td>自動＋記録</td></tr>'+
+   '<tr><td><span class="lv lv2">L2</span></td><td>機密・個人情報の読取／下書き</td><td>登録時に承認</td></tr>'+
+   '<tr><td><span class="lv lv3">L3</span></td><td>書き込み・送信（検証環境）</td><td>実行ごとに承認</td></tr>'+
+   '<tr class="x-l4"><td><span class="lv lv4">L4</span></td><td>本番変更・権限変更・大量処理</td><td>2名承認＋時間帯</td></tr></table>'+
+   '<div class="ct" style="margin-top:10px">'+I('flag')+'追加ルール</div>'+
+   '<div class="rule">'+I('send')+'<div>外部への送信は、宛先を許可リストに限る</div><span class="sw on"></span></div>'+
+   '<div class="rule hide x-new fx">'+I('flag')+'<div class="x-rt"></div><span class="sw on"></span></div>'+
+   '<div class="rule">'+I('clock')+'<div>夜間（22〜6時）は本番変更を止める</div><span class="sw x-sw"></span></div>'+
+   '<div class="a-btn x-add" style="margin-top:4px">＋ ルールを追加</div>'+
+  '</div>'+
+  '<div class="a-card" style="flex:1"><div class="ct">'+I('target')+'影響確認（過去の記録に当てる）</div>'+
+   '<p class="nt" style="margin-top:0">変更後のルールを過去30日の実行記録に当てて、判定が変わる件数を事前に確認します。</p>'+
+   '<div class="a-btn x-sim">'+I('play')+'影響確認を実行</div><div class="a-bar" style="margin:10px 0;flex:none"><i class="x-pb"></i></div>'+
+   '<div class="hide x-res fx"><div class="rg"><div><small>対象の実行記録</small><b class="x-r1">0</b> 件</div><div><small>判定が変わる</small><b class="x-r2 warn">0</b> 件</div></div>'+
+    '<div class="hb"><span>工事日報要約</span><i style="--w:110px"></i><em>21</em></div><div class="hb"><span>図面チェック補助</span><i style="--w:58px"></i><em>11</em></div><div class="hb"><span>ヘルプデスク</span><i style="--w:26px"></i><em>5</em></div>'+
+    '<p class="nt">→ 該当エージェントの責任者へ、適用前に通知します。</p></div>'+
+   '<div class="a-btn pri hide x-apply">'+I('check')+'ポリシー v14 を適用</div>'+
+  '</div>'+
+ '</div>',
+ script:function(A){
+  A.cap(0,'権限・ポリシー：「何をしてよいか」をルールで決める');
+  A.move(900,'.x-l4',700);A.add(1600,'.x-l4','hl');A.cap(1700,'本番の変更（L4）は2名の承認＋時間帯の制限');
+  A.move(3000,'.x-add',700);A.click(3700,'.x-add',function(q){q('.x-new').classList.remove('hide');});
+  A.cap(3800,'新しいルールを追加');A.type(3900,'.x-rt','本番環境 かつ 100件を超える処理 → 2名承認',1400);
+  A.move(5600,'.x-sw',700);A.click(6300,'.x-sw',function(q){q('.x-sw').classList.add('on');});
+  A.cap(6400,'夜間の本番変更を止めるルールをオン');
+  A.move(7300,'.x-sim',700);A.click(8000,'.x-sim');A.bar(8100,'.x-pb',100,1700);
+  A.cap(8200,'過去の記録に当てて、影響を事前に確認');
+  A.rem(9900,'.x-res','hide');A.count(10000,'.x-r1',0,12480,1000);A.count(10000,'.x-r2',0,37,1000);
+  A.rem(11000,'.x-apply','hide');
+  A.move(11300,'.x-apply',700);A.click(12100,'.x-apply');
+  A.toast(12200,'ポリシー v14 を適用しました（判定役へ配布・元に戻せます）');
+  A.cap(12400,'確認してから適用（版管理・元に戻せる）');
+ }};
+
+DEMOS.mon={title:'実行監視',html:
+ '<div class="a-h">'+I('eye')+'実行監視<span class="a-sub live"><i></i>ライブ</span></div>'+
+ '<div class="a-row" style="height:448px">'+
+  '<div class="a-card" style="width:400px"><div class="ct">'+I('gate')+'実行ログ（関所を通ったすべての操作）</div>'+
+   '<div class="lr hd"><span>時刻</span><span>エージェント</span><span>操作</span><span>結果</span></div>'+
+   row('x-r1','10:31:02','AG-001 規程QA','規程文書検索','ok')+row('x-r2','10:31:05','SEC-02 脆弱性照合','版情報の取得','ok')+row('x-r3','10:31:09','AG-014 日報要約','日報DB 読み取り','ok')+
+   row('x-r4 bad','10:31:12','AG-021 ヘルプデスク','共有フォルダ 書き込み','ng')+row('x-r5','10:31:15','SEC-01 資産照合','機器一覧の取得','ok')+row('x-r6','10:31:18','AG-001 規程QA','回答の返信','ok')+row('x-r7','10:31:21','SEC-03 設定診断','共有設定の取得','ok')+
+  '</div>'+
+  '<div class="a-card" style="flex:1;position:relative"><div class="empty x-empty"><div>'+I('eye')+'行を選ぶと、1件の仕事の流れを追跡できます</div></div>'+
+   '<div class="hide x-tr fx"><div class="dh">Trace ID：tr-5c21-88aa（デモ）<span class="lv lv1">L1</span></div>'+
+    '<div class="flow"><div class="fn x-f1">'+I('user')+'依頼者</div><i class="fa"></i><div class="fn x-f2">'+I('agent')+'AG-021</div><i class="fa"></i><div class="fn x-f3">'+I('gate')+'関所</div><i class="fa"></i><div class="fn x-f4">'+I('layers')+'共有フォルダ</div></div>'+
+    '<div class="ts hide x-s1"><span class="si ok">✓</span>依頼の受付：情報システムの利用者（デモ）</div>'+
+    '<div class="ts hide x-s2"><span class="si ok">✓</span>ID確認：Agent ID・依頼者ID ともに有効</div>'+
+    '<div class="ts hide x-s3"><span class="si ng">✕</span><b style="color:#dc2626">権限判定：「共有フォルダ（書き込み）」は登録された権限の外 → 拒否</b></div>'+
+    '<div class="ts hide x-s4"><span class="si ok">✓</span>実行を中止し、エージェントに理由を返す</div>'+
+    '<div class="ts hide x-s5"><span class="si ok">✓</span>責任者へ通知（Teams）</div>'+
+    '<div class="hc"><div class="a-btn x-hbtn">'+I('link')+'改ざんチェック</div><div class="chain x-chain"><i></i><i></i><i></i><i></i><i></i><i></i></div><b class="x-hres"></b></div>'+
+   '</div></div>'+
+ '</div>',
+ script:function(A){
+  A.cap(0,'実行監視：関所を通ったすべての操作を記録・表示');
+  for(var i=1;i<=7;i++)A.rem(200+i*380,'.x-r'+i,'hide');
+  A.cap(3000,'権限外の操作は「拒否」として記録される');
+  A.move(3300,'.x-r4',700);A.click(4100,'.x-r4',function(q){q('.x-r4').classList.add('sel');q('.x-empty').classList.add('hide');q('.x-tr').classList.remove('hide');});
+  A.cap(4300,'1件の仕事を、依頼者からシステムまで追跡（Trace ID）');
+  A.add(4500,'.x-f1','on');A.add(4900,'.x-f2','on');A.add(5300,'.x-f3','stop');A.add(5500,'.x-f4','dim');
+  A.rem(5700,'.x-s1','hide');A.rem(6200,'.x-s2','hide');A.rem(6800,'.x-s3','hide');A.rem(7600,'.x-s4','hide');A.rem(8100,'.x-s5','hide');
+  A.cap(6900,'権限外の操作は関所で止め、理由を記録');
+  A.move(9000,'.x-hbtn',700);A.click(9800,'.x-hbtn',function(q){q('.x-chain').classList.add('run');});
+  A.text(11200,'.x-hres','✓ 482件 すべて正常');
+  A.cap(11300,'記録はハッシュの鎖でつなぎ、書き換えを検知');
+ }};
+function row(cls,t,ag,op,r){
+  return '<div class="lr hide fx '+cls+'"><span>'+t+'</span><span>'+ag+'</span><span>'+op+'</span><span class="rs '+r+'">'+(r==='ok'?'許可':'拒否')+'</span></div>';
+}
+
+DEMOS.sec={title:'脆弱性一斉調査',html:
+ '<div class="a-h">'+I('radar')+'脆弱性一斉調査<span class="a-sub">キャンペーン：2026年11月 定期一斉調査（デモ）</span></div>'+
+ '<div class="a-card"><div class="ct">'+I('target')+'調査対象</div><div class="chips">'+
+  '<span class="chip on">'+I('server')+'Linuxサーバ（Ubuntu）</span><span class="chip on">'+I('server')+'オンプレミスサーバ</span><span class="chip on">'+I('code')+'AIで作った社内システム</span><span class="chip on">'+I('cloud')+'SaaSの設定</span><span class="chip on">'+I('net')+'ネットワーク機器（合意済み）</span>'+
+  '<span class="chip off x-win">'+I('ban')+'会社貸与のWindowsクライアントPC<em class="tipbox">対象外：既存のクライアント管理の運用で対応</em></span></div>'+
+  '<div class="mode"><span class="rb on"></span>受け身の調査（読み取りのみ）<span class="rb" style="margin-left:10px"></span><span class="mut">能動スキャン（時間帯・強度の承認が必要）'+I('lock')+'</span><div class="a-btn pri x-start" style="margin-left:auto">'+I('play')+'一斉調査を開始</div></div></div>'+
+ '<div class="a-row" style="margin-top:10px">'+
+  '<div class="a-card radarc"><svg viewBox="0 0 200 200" class="radar x-radar"><defs><linearGradient id="rgSweepDemo" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22d3ee" stop-opacity="0"/><stop offset="1" stop-color="#22d3ee" stop-opacity=".45"/></linearGradient></defs>'+
+   '<circle cx="100" cy="100" r="90" fill="rgba(8,145,178,.08)" stroke="#0891b2" stroke-opacity=".5"/><circle cx="100" cy="100" r="60" fill="none" stroke="#0891b2" stroke-opacity=".35"/><circle cx="100" cy="100" r="30" fill="none" stroke="#0891b2" stroke-opacity=".35"/><path d="M10 100h180M100 10v180" stroke="#0891b2" stroke-opacity=".25"/>'+
+   '<g class="swg"><path d="M100 100 L100 10 A90 90 0 0 1 178 55 Z" fill="url(#rgSweepDemo)"/></g>'+
+   '<circle class="bp" cx="140" cy="62" r="4" fill="#ef4444"/><circle class="bp" cx="64" cy="130" r="4" fill="#f59e0b"/><circle class="bp" cx="130" cy="140" r="4" fill="#f59e0b"/><circle class="bp" cx="58" cy="60" r="4" fill="#22d3ee"/></svg><div class="rl x-rl">待機中</div></div>'+
+  '<div class="a-card" style="flex:1"><div class="ct">'+I('agent')+'調査エージェント（読み取り専用で並行実行）</div>'+
+   '<div class="pr"><span>'+I('server')+'SEC-01 資産照合</span><div class="a-bar"><i class="x-b1"></i></div><em class="x-p1">0%</em></div>'+
+   '<div class="pr"><span>'+I('bug')+'SEC-02 脆弱性照合</span><div class="a-bar"><i class="x-b2"></i></div><em class="x-p2">0%</em></div>'+
+   '<div class="pr"><span>'+I('cloud')+'SEC-03 設定診断</span><div class="a-bar"><i class="x-b3"></i></div><em class="x-p3">0%</em></div>'+
+   '<div class="pr"><span>'+I('code')+'SEC-04 コード診断</span><div class="a-bar"><i class="x-b4"></i></div><em class="x-p4">0%</em></div>'+
+   '<div class="sum hide x-sum"><div class="sv s4"><small>緊急</small><b class="x-n1">0</b></div><div class="sv s3"><small>高</small><b class="x-n2">0</b></div><div class="sv s2"><small>中</small><b class="x-n3">0</b></div><div class="sv s1"><small>低</small><b class="x-n4">0</b></div><div class="sv s0"><small>台帳にない機器</small><b class="x-n5">0</b></div><div class="a-btn pri x-rep">'+I('doc')+'報告書を作成</div></div>'+
+  '</div>'+
+ '</div>'+
+ '<div class="a-modal-bg x-mb"><div class="a-modal rep"><div class="dh">'+I('doc')+'脆弱性調査報告（2026年11月 定期・デモ）</div>'+
+  '<div class="rr"><span class="lv lv4">緊急</span>CVE-DEMO-0001：業務サーバ 2台 ・ 悪用実績あり ・ 24時間以内に方針決定</div>'+
+  '<div class="rr"><span class="lv lv3">高</span>SaaS設定：期限のない外部共有リンク 3件 ・ 7日以内</div>'+
+  '<div class="rr"><span class="lv lv3">高</span>AIで作った社内システム：古い依存ライブラリ 1件 ・ 7日以内</div>'+
+  '<div class="rr"><span class="lv lv0">確認</span>台帳にない機器 2台 → 資産登録の確認を依頼</div>'+
+  '<p class="nt">'+I('lock')+' 修正は別の「修正エージェント」が、承認のあとに検証環境 → 本番の順で行います。</p>'+
+  '<div class="acts"><div class="a-btn">下書き保存</div><div class="a-btn pri x-send">'+I('send')+'AppSuite・Teamsへ配信</div></div></div></div>',
+ script:function(A){
+  A.cap(0,'脆弱性一斉調査：管理されたエージェントで社内システムを一斉に確認');
+  A.move(900,'.x-win',700);A.click(1700,'.x-win',function(q,qa,live){var w=q('.x-win');w.classList.add('tip');if(live){w.classList.remove('shake');void w.offsetWidth;w.classList.add('shake');}});
+  A.cap(1900,'会社貸与のWindowsクライアントPCは対象外（選べない）');
+  A.rem(3600,'.x-win','tip');
+  A.move(3200,'.x-start',800);A.click(4100,'.x-start',function(q){q('.x-radar').classList.add('run');q('.x-rl').textContent='調査中…';});
+  A.cap(4300,'4つの調査エージェントが、読み取り専用で並行して実行');
+  [[1,4200,3000],[2,4300,4300],[3,4400,3600],[4,4500,4500]].forEach(function(a){
+    A.run(a[1],function(q,p){var k=1-Math.pow(1-p,2);q('.x-b'+a[0]).style.width=(100*k)+'%';q('.x-p'+a[0]).textContent=Math.round(100*k)+'%';},a[2]);});
+  A.run(9100,function(q){q('.x-sum').classList.remove('hide');q('.x-rl').textContent='完了';});
+  A.count(9200,'.x-n1',0,1,700);A.count(9200,'.x-n2',0,4,800);A.count(9200,'.x-n3',0,12,900);A.count(9200,'.x-n4',0,23,1000);A.count(9200,'.x-n5',0,2,700);
+  A.cap(9300,'優先度（深刻度×悪用実績×外部公開×重要度）で自動仕分け');
+  A.move(10500,'.x-rep',700);A.click(11300,'.x-rep',function(q){q('.x-mb').classList.add('open');});
+  A.cap(11500,'報告書を自動作成 → 人が確認してから配信');
+  A.move(12500,'.x-send',800);A.click(13400,'.x-send',function(q){q('.x-mb').classList.remove('open');});
+  A.toast(13500,'AppSuite・Teamsへ配信しました（デモ）');
+ }};
+
+DEMOS.kill={title:'緊急停止',html:
+ '<div class="a-h">'+I('stop')+'緊急停止<span class="a-sub">停止の申請は誰でも・実行は情報システム</span></div>'+
+ '<div class="banner hide x-ban">'+I('alert')+'<b>異常を検知：</b>SEC-03 設定診断 ― 1分間に412回のアクセス（ふだんの約20倍・デモ）</div>'+
+ '<div class="a-row">'+
+  '<div class="a-card" style="flex:1"><div class="ag"><div class="ci" style="--c:#7c3aed">'+I('agent')+'</div><div><b>SEC-03 設定診断 v1.1</b><small>責任者：情報システム（デモ） ・ L2</small></div><span class="stt x-stt"><i></i><span class="x-sttx">稼働中</span></span></div>'+
+   '<div class="spark"><svg viewBox="0 0 300 64" preserveAspectRatio="none"><path d="M0 56 L20 54 L40 55 L60 53 L80 54 L100 52 L120 54 L140 53 L160 52 L180 54 L200 51 L220 48 L240 40 L255 22 L270 8 L285 4 L300 6" fill="none" stroke="#dc2626" stroke-width="2.2"/><path d="M0 56 L20 54 L40 55 L60 53 L80 54 L100 52 L120 54 L140 53 L160 52 L180 54 L200 51 L220 48 L240 40 L255 22 L270 8 L285 4 L300 6 V64 H0Z" fill="rgba(220,38,38,.12)"/><line x1="0" y1="50" x2="300" y2="50" stroke="var(--a-mut)" stroke-dasharray="3 3"/></svg></div>'+
+   '<div class="ct">停止の範囲</div>'+
+   '<div class="opt x-o1"><span class="rb on"></span>このエージェントのみ</div><div class="opt"><span class="rb"></span>同じ版（v1.1）をすべて</div><div class="opt"><span class="rb"></span>全エージェントを一斉停止（重大な事故のとき）</div>'+
+   '<div class="kbtn x-kill">'+I('stop')+'緊急停止</div></div>'+
+  '<div class="a-card" style="flex:1"><div class="ct">'+I('gear')+'停止の処理</div>'+
+   '<div class="ks x-k1"><span class="si"><span>1</span></span>鍵（トークン）を失効させる</div><div class="ks x-k2"><span class="si"><span>2</span></span>関所で通信を遮断する</div><div class="ks x-k3"><span class="si"><span>3</span></span>実行中の仕事を中断する</div><div class="ks x-k4"><span class="si"><span>4</span></span>責任者・セキュリティ担当へ通知する</div><div class="ks x-k5"><span class="si"><span>5</span></span>記録を保全する（調査用）</div>'+
+   '<div class="kres hide x-kres">'+I('check')+'停止完了 4.2秒（デモ）</div>'+
+   '<div class="a-btn x-resume" style="margin-top:10px">'+I('replay')+'再開を申請（原因確認と承認が必要）</div></div>'+
+ '</div>'+
+ '<div class="a-modal-bg x-mb"><div class="a-modal"><div class="dh" style="color:#dc2626">'+I('alert')+'SEC-03 を停止しますか？</div><p class="nt" style="margin-top:0">停止すると鍵が失効し、実行中の仕事は中断されます。</p><div class="fl">停止の理由（記録に残ります）</div><div class="a-input x-why" data-ph="理由を入力"></div><div class="acts"><div class="a-btn">キャンセル</div><div class="a-btn dan x-conf">'+I('stop')+'停止を確定</div></div></div></div>',
+ script:function(A){
+  A.cap(0,'緊急停止：おかしな動きをしたら、すぐに止める');
+  A.rem(500,'.x-ban','hide');
+  A.cap(1400,'ふだんと違う動きを自動で検知してアラート');
+  A.move(2600,'.x-o1',700);A.click(3400,'.x-o1');
+  A.move(4100,'.x-kill',700);A.click(4900,'.x-kill',function(q){q('.x-mb').classList.add('open');});
+  A.cap(5000,'理由を残して停止（理由は監査ログに残る）');
+  A.move(5500,'.x-why',600);A.click(6100,'.x-why');A.type(6300,'.x-why','アクセス急増のため一時停止（原因を調査）',1400);
+  A.move(8000,'.x-conf',700);A.click(8700,'.x-conf',function(q){q('.x-mb').classList.remove('open');});
+  A.cap(8900,'鍵の失効・遮断・中断・通知・記録の保全を自動で実行');
+  A.add(9100,'.x-k1','done');A.add(9500,'.x-k2','done');A.add(9900,'.x-k3','done');A.add(10300,'.x-k4','done');A.add(10700,'.x-k5','done');
+  A.run(11000,function(q){q('.x-stt').classList.add('stopped');q('.x-kill').classList.add('off');q('.x-sttx').textContent='停止中';q('.x-kres').classList.remove('hide');});
+  A.move(12100,'.x-resume',800);A.add(12900,'.x-resume','hl');
+  A.cap(12300,'再開は、原因を確認して承認されてから');
+ }};
+
+/* ---------- player engine ---------- */
+var DUR=15000,players=[];
+function ease(p){return p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2;}
+function fmt(ms){var s=Math.min(15,Math.floor(ms/1000));return '0:'+(s<10?'0':'')+s;}
+function Player(el){
+  var key=el.getAttribute('data-demo'),def=DEMOS[key];this.el=el;this.def=def;
+  el.innerHTML='<div class="stage"><div class="scaler"><div class="app"></div></div><div class="cap"></div><button class="bigplay" type="button" aria-label="再生"><span>'+I('play')+'</span></button></div>'+
+    '<div class="ctrl"><button type="button" class="pp" aria-label="再生／一時停止">'+I('play')+'</button><button type="button" class="rs2" aria-label="最初から">'+I('replay')+'</button><div class="track" role="slider" aria-label="再生位置"><i></i><b></b></div><span class="tm">0:00 / 0:15</span><span class="lb">'+I('clock')+' 約15秒 ・ デモ</span></div>';
+  this.stage=el.querySelector('.stage');this.scaler=el.querySelector('.scaler');this.app=el.querySelector('.app');this.cap=el.querySelector('.cap');
+  this.fill=el.querySelector('.track i');this.knob=el.querySelector('.track b');this.tm=el.querySelector('.tm');this.pp=el.querySelector('.pp');
+  this.tpl=shell(key,def.title,def.html);
+  this.t=0;this.playing=false;this.userPaused=false;this.endHold=0;
+  var self=this;
+  el.querySelector('.bigplay').addEventListener('click',function(){self.userPaused=false;if(self.t>=DUR)self.seek(0);self.play();});
+  this.pp.addEventListener('click',function(){if(self.playing){self.userPaused=true;self.pause();}else{self.userPaused=false;if(self.t>=DUR)self.seek(0);self.play();}});
+  el.querySelector('.rs2').addEventListener('click',function(){self.seek(0);self.userPaused=false;self.play();});
+  el.querySelector('.track').addEventListener('click',function(e){var r=this.getBoundingClientRect();self.seek(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*DUR);});
+  this.resize();this.reset();this.ui();
+}
+Player.prototype.resize=function(){var w=this.stage.clientWidth||960;this.scaler.style.transform='scale('+(w/960)+')';};
+Player.prototype.reset=function(){
+  this.app.innerHTML=this.tpl;this.cur=this.app.querySelector('.a-cursor');this.setCur(720,430);
+  this.cap.textContent='';this.cap.classList.remove('on');
+  var S=[],self=this;
+  var q=function(s){return self.app.querySelector(s);},qa=function(s){return [].slice.call(self.app.querySelectorAll(s));};
+  function push(t,d,f){S.push({t:t,d:d,f:f,st:{},done:false});}
+  var A={
+    cap:function(t,x){push(t,0,function(){self.cap.textContent=x;self.cap.classList.toggle('on',!!x);});},
+    move:function(t,sel,d){push(t,d||650,function(p,st){if(!st.a){var e=q(sel);if(!e)return;var c=self.center(e);st.a={x:self.cx,y:self.cy};st.b=c;}var k=ease(p);self.setCur(st.a.x+(st.b.x-st.a.x)*k,st.a.y+(st.b.y-st.a.y)*k);});},
+    click:function(t,sel,fn){push(t,0,function(p,st,live){if(live){self.ripple();var e=q(sel);if(e){e.classList.add('press');setTimeout(function(){e.classList.remove('press');},220);}}if(fn)fn(q,qa,live);});},
+    type:function(t,sel,x,d){push(t,d||1000,function(p){var e=q(sel);if(e){e.textContent=x.slice(0,Math.ceil(x.length*p));e.classList.toggle('typing',p<1);}});},
+    add:function(t,sel,c){push(t,0,function(){qa(sel).forEach(function(e){e.classList.add(c);});});},
+    rem:function(t,sel,c){push(t,0,function(){qa(sel).forEach(function(e){e.classList.remove(c);});});},
+    text:function(t,sel,x){push(t,0,function(){var e=q(sel);if(e)e.textContent=x;});},
+    count:function(t,sel,a,b,d){push(t,d||1000,function(p){var e=q(sel);if(e)e.textContent=Math.round(a+(b-a)*ease(p)).toLocaleString('ja-JP');});},
+    bar:function(t,sel,w,d){push(t,d||1000,function(p){var e=q(sel);if(e)e.style.width=(w*ease(p))+'%';});},
+    toast:function(t,x){push(t,0,function(){var e=q('.a-toast');e.innerHTML=I('check')+x;e.classList.add('on');});push(t+2600,0,function(){q('.a-toast').classList.remove('on');});},
+    run:function(t,fn,d){push(t,d||0,function(p,st,live){fn(q,d?p:qa,live,qa);});}
+  };
+  this.def.script(A);
+  S.sort(function(a,b){return a.t-b.t;});
+  this.S=S;
+};
+Player.prototype.center=function(e){var x=0,y=0,n=e;while(n&&n!==this.app){x+=n.offsetLeft;y+=n.offsetTop;n=n.offsetParent;}return {x:x+e.offsetWidth/2,y:y+e.offsetHeight/2};};
+Player.prototype.setCur=function(x,y){this.cx=x;this.cy=y;if(this.cur)this.cur.style.transform='translate('+(x-4)+'px,'+(y-3)+'px)';};
+Player.prototype.ripple=function(){var r=document.createElement('span');r.className='a-rip';r.style.left=this.cx+'px';r.style.top=this.cy+'px';this.app.appendChild(r);setTimeout(function(){if(r.parentNode)r.parentNode.removeChild(r);},700);};
+Player.prototype.advance=function(t,live){
+  var S=this.S;
+  for(var i=0;i<S.length;i++){var s=S[i];if(s.t>t)break;if(s.done)continue;var p=s.d?Math.min(1,(t-s.t)/s.d):1;try{s.f(p,s.st,live);}catch(err){}if(p>=1)s.done=true;}
+};
+Player.prototype.seek=function(ms){this.reset();this.t=ms;this.endHold=0;this.advance(ms,false);this.ui();};
+Player.prototype.play=function(){if(this.playing)return;if(this.t>=DUR){this.reset();this.t=0;}this.playing=true;this.el.classList.add('playing');this.ui();};
+Player.prototype.pause=function(){this.playing=false;this.el.classList.remove('playing');this.ui();};
+Player.prototype.ui=function(){var p=Math.min(1,this.t/DUR);this.fill.style.width=p*100+'%';this.knob.style.left=p*100+'%';this.tm.textContent=fmt(this.t)+' / 0:15';this.pp.innerHTML=I(this.playing?'pause':'play');};
+Player.prototype.tick=function(dt){
+  if(!this.playing)return;
+  if(this.t>=DUR){this.endHold+=dt;if(this.endHold>1800){this.endHold=0;this.reset();this.t=0;}this.ui();return;}
+  this.t=Math.min(DUR,this.t+dt);this.advance(this.t,true);this.ui();
+};
+
+[].forEach.call(document.querySelectorAll('.player[data-demo]'),function(el){players.push(new Player(el));});
+var last=0;
+function loop(ts){var dt=last?Math.min(100,ts-last):16;last=ts;players.forEach(function(p){p.tick(dt);});requestAnimationFrame(loop);}
+requestAnimationFrame(loop);
+
+/* ---------- page system ---------- */
+var pages=[].slice.call(document.querySelectorAll('.page')),cur=-1,vp=document.getElementById('vp');
+var nav=document.getElementById('sbnav'),chapters=[],chMap={};
+pages.forEach(function(pg,i){
+  var ch=pg.getAttribute('data-ch');
+  if(!chMap[ch]){chMap[ch]={key:ch,no:pg.getAttribute('data-chno'),title:pg.getAttribute('data-cht'),ic:pg.getAttribute('data-ic'),pages:[]};chapters.push(chMap[ch]);}
+  chMap[ch].pages.push(i);
+});
+chapters.forEach(function(c){
+  var it=document.createElement('div');it.className='ch-item';it.setAttribute('role','button');it.tabIndex=0;
+  it.innerHTML='<span class="n">'+(c.no||'')+'</span>'+I(c.ic)+'<span>'+c.title+'</span>'+(c.pages.length>1?'<span class="cnt">'+c.pages.length+'</span>':'');
+  it.addEventListener('click',function(){show(c.pages[0]);closeMenu();});
+  it.addEventListener('keydown',function(e){if(e.key==='Enter')show(c.pages[0]);});
+  nav.appendChild(it);c.el=it;
+  if(c.pages.length>1){
+    var sb=document.createElement('div');sb.className='subs';
+    c.pages.forEach(function(pi){var s2=document.createElement('div');s2.className='sub-item';s2.textContent=pages[pi].getAttribute('data-sub').replace('（操作動画 15秒）','');s2.addEventListener('click',function(){show(pi);closeMenu();});sb.appendChild(s2);pages[pi]._sub=s2;});
+    nav.appendChild(sb);c.subs=sb;
+  }
+});
+function fit(pg){
+  if(!pg)return;
+  var inner=pg.querySelector('.pg-inner');inner.style.transform='none';
+  var W=1160,h=inner.offsetHeight,padX=28,padY=18,aw=vp.clientWidth-padX*2,ah=vp.clientHeight-padY*2;
+  var sc=Math.min(aw/W,ah/h,1.3);if(sc<=0)sc=1;
+  var x=(vp.clientWidth-W*sc)/2,y=pg.classList.contains('cover')?(vp.clientHeight-h*sc)/2:padY;
+  inner.style.transform='translate('+x+'px,'+Math.max(padY/2,y)+'px) scale('+sc+')';
+}
+function replay(pg){
+  var rv=[].slice.call(pg.querySelectorAll('.rv,.road'));
+  rv.forEach(function(e){e.classList.remove('in');});
+  void pg.offsetWidth;
+  requestAnimationFrame(function(){rv.forEach(function(e){e.classList.add('in');});[].forEach.call(pg.querySelectorAll('[data-count]'),countUp);});
+}
+function pagePlayers(pg){return players.filter(function(p){return pg.contains(p.el);});}
+function show(i,noHash){
+  i=Math.max(0,Math.min(pages.length-1,i));if(i===cur)return;
+  var back=i<cur;
+  if(cur>=0){pages[cur].classList.remove('on','back');pagePlayers(pages[cur]).forEach(function(p){p.pause();});}
+  cur=i;var pg=pages[i];
+  pg.classList.toggle('back',back);pg.classList.add('on');
+  fit(pg);replay(pg);
+  pagePlayers(pg).forEach(function(p){p.resize();p.userPaused=false;p.seek(0);if(!reduce)p.play();});
+  var ch=chMap[pg.getAttribute('data-ch')];
+  chapters.forEach(function(c){c.el.classList.toggle('on',c===ch);if(c.subs)c.subs.classList.toggle('open',c===ch);});
+  pages.forEach(function(p){if(p._sub)p._sub.classList.toggle('on',p===pg);});
+  var sub=pg.getAttribute('data-sub');
+  document.getElementById('crumb').innerHTML='<b>'+(ch.no&&ch.no!=='※'?ch.no+'　':'')+ch.title+'</b>'+(sub?'<span class="sep">／</span>'+sub:'');
+  document.getElementById('pgc').textContent=(i+1)+' / '+pages.length;
+  document.getElementById('prog').style.width=((i+1)/pages.length*100)+'%';
+  document.getElementById('prevBtn').disabled=i===0;document.getElementById('nextBtn').disabled=i===pages.length-1;
+  var act=(pg._sub||ch.el);if(act&&act.scrollIntoView)act.scrollIntoView({block:'nearest'});
+  if(!noHash){try{history.replaceState(null,'','#'+pg.id);}catch(e){}}
+}
+function closeMenu(){document.getElementById('sb').classList.remove('open');}
+document.getElementById('prevBtn').addEventListener('click',function(){show(cur-1);});
+document.getElementById('nextBtn').addEventListener('click',function(){show(cur+1);});
+document.getElementById('menuBtn').addEventListener('click',function(){document.getElementById('sb').classList.toggle('open');});
+document.getElementById('scrim').addEventListener('click',closeMenu);
+[].forEach.call(document.querySelectorAll('[data-go=next]'),function(b){b.addEventListener('click',function(){show(cur+1);});});
+document.addEventListener('keydown',function(e){
+  if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+  if(e.key==='ArrowRight'||e.key==='PageDown'||e.key==='ArrowDown'){e.preventDefault();show(cur+1);}
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'||e.key==='ArrowUp'){e.preventDefault();show(cur-1);}
+  else if(e.key==='Home'){show(0);}else if(e.key==='End'){show(pages.length-1);}
+});
+var wheelLock=0;
+vp.addEventListener('wheel',function(e){e.preventDefault();var n=Date.now();if(n-wheelLock<650||Math.abs(e.deltaY)<30)return;wheelLock=n;show(cur+(e.deltaY>0?1:-1));},{passive:false});
+var tx=null;vp.addEventListener('touchstart',function(e){tx=e.touches[0].clientX;},{passive:true});
+vp.addEventListener('touchend',function(e){if(tx===null)return;var dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>60)show(cur+(dx<0?1:-1));tx=null;});
+window.addEventListener('resize',function(){fit(pages[cur]);players.forEach(function(p){p.resize();});});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){fit(pages[cur]);});
+window.addEventListener('hashchange',function(){var k=pages.map(function(p){return p.id;}).indexOf(location.hash.slice(1));if(k>=0)show(k,true);});
+var start=pages.map(function(p){return p.id;}).indexOf(location.hash.slice(1));
+show(start>=0?start:0,true);
+window.__agentHubPlayers=players;window.__agentHubShow=show;window.__agentHubPages=pages;
+})();
+</script>
+</body>
+</html>

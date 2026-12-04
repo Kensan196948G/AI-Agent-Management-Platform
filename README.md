@@ -1,2 +1,125 @@
-# AI-Agent-Management-Platform
-AIエージェント統合管理基盤（Agent Hub）個人向けMVP
+# AI Agent Management Platform（Agent Hub）個人向けMVP
+
+AIエージェントの「作る・配る・縛る・見張る・止める」を1か所で管理する、個人利用向けのMVPです。
+企画構想案 V1.3 の Phase 1（台帳・カタログ・工房・審査フロー・受払）を、PCブラウザ向けのWebUIとローカルPostgreSQLで実装しています。
+
+- **Preview（今すぐ試す）**: https://agenthub-mvp.mirai-dx-platform.com
+  - Cloudflare Tunnel → ローカルWeb（Vite preview）→ ローカルAPI → ローカルPostgreSQL
+  - Cloudflare Pages にも配備済み（`agenthub-mvp.pages.dev`）だが、本ホストの外向きポリシーで `*.pages.dev` へは到達できないため、検証はTunnel側で行っています。
+- データはすべて架空のSeedです。実データ・個人情報は含みません。
+
+## 今すぐ試す（5ステップ）
+
+1. https://agenthub-mvp.mirai-dx-platform.com/login を開く
+2. 「佐藤 基盤（基盤管理者）」を選び、PIN `1234` でログインする
+3. ダッシュボードで件数・アラート・最近の動きを確認する
+4. カタログで「社内文書QA」を開き、利用目的を入れて申請する
+5. ログアウトして「鈴木 承認」または「佐藤 基盤」でログインし、「受払・承認」で承認する（L2以上は基盤管理者のみ）
+
+作成→審査→公開を試す場合は「田中 開発」でログインし、工房の7ステップから作成→提出、
+「高橋 守（セキュリティ）」「鈴木 承認」「佐藤 基盤」の順に承認します。
+
+## 機能
+
+- エージェント台帳: 責任者・代わりの人・版・リスクレベル・状態
+- 工房（S03）: テンプレート→基本情報→指示・知識→道具→安全装置→テスト→提出の7ステップ
+- 自動チェック7項目とサンドボックステスト6種（提出内容のルール判定）
+- 段階審査（S04）: L0/L1は業務→最終、L2はセキュリティ審査、L3は試験運用、L4は最終承認2名
+- カタログと利用申請（S02/S05）: 承認時に短期鍵を一度だけ発行、返却・失効
+- 緊急停止（S09）: 1体/版/全体、停止時の鍵失効、再開
+- 監査ログ（S10）: 追記専用＋SHA-256ハッシュ鎖、改ざん検知、CSV出力
+- ダッシュボード（S01）、ロール別ナビゲーション、ライト/ダークテーマ
+
+## 構成
+
+```
+apps/api        Fastify + node-postgres のAPI（TypeScript）
+apps/web        Vite + React のSPA（PCブラウザ、1024px以上）
+apps/web/functions  Cloudflare Pages Functions（/api をトンネル先APIへ転送）
+packages/shared API・UI・テスト共通の契約（ロール、レベル、承認ルート、検証ルール）
+docs            要件・UI設計・API・DB・テスト・配備・ADR・Backlog・検証記録
+apps/api/db     Migration・Seed・DB検証
+```
+
+## 必要環境
+
+- Node.js 22 以上 / pnpm 10
+- PostgreSQL 16 以上（ローカル）
+- 任意: Cloudflare アカウント（Preview配備）、cloudflared（Tunnel）
+
+## セットアップ
+
+```bash
+pnpm install
+
+# 専用DB（初回のみ。既存DBを初期化しない）
+createdb agenthub_mvp
+createdb agenthub_test
+
+pnpm db:migrate
+pnpm db:seed
+pnpm db:verify
+
+pnpm dev:api     # http://127.0.0.1:19750
+pnpm dev:web     # http://127.0.0.1:19751 （/api は API へプロキシ）
+```
+
+環境変数（`.env.example` 参照。値はコミットしない）:
+
+| 名前 | 用途 |
+| --- | --- |
+| `PORT` / `HOST` | APIの待受（既定 19750 / 127.0.0.1） |
+| `DATABASE_URL` | 検証DBの接続文字列。未指定時は `PGHOST`/`PGDATABASE`/`PGUSER` |
+| `TEST_DATABASE_URL` / `TEST_PGDATABASE` | 自動テスト用DB |
+| `SESSION_SECRET` | セッション署名用（32文字以上）。既定値は開発専用 |
+| `CORS_ORIGINS` / `CORS_ORIGIN_SUFFIX` | 直接アクセスを許可するOrigin |
+| `COOKIE_SECURE` | HTTPS配備で `1`（未指定でもHTTPSリクエスト時はSecure） |
+| `LOGIN_RATE_LIMIT_MAX` | ログイン試行の上限（既定10回/分） |
+
+## デモログイン
+
+| ログイン | 名前 | ロール |
+| --- | --- | --- |
+| `admin` | 佐藤 基盤 | 基盤管理者 |
+| `developer` | 田中 開発 | エージェント開発者 |
+| `security` | 高橋 守 | セキュリティ担当 |
+| `approver` | 鈴木 承認 | 承認者 |
+| `user` | 山田 太郎 | 利用者 |
+| `auditor` | 伊藤 監査 | 監査担当 |
+
+PINは全員 `1234`（デモ専用）。ログイン画面にも案内を表示します。
+
+## 検証
+
+```bash
+pnpm typecheck
+pnpm lint
+pnpm test                    # 37件（ドメイン14 / API 23）
+pnpm build
+pnpm --filter @agenthub/web test:e2e       # UI E2E 10件（API/Web起動が必要）
+pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
+```
+
+- API/UI E2E: `docs/verification/2026-12-04-preview-api-e2e.md`、`docs/verification/2026-12-04-ui-e2e.md`
+- 空DB再現・DB復旧: `docs/verification/2026-12-04-clean-rebuild.md`、`docs/verification/2026-12-04-db-restore.md`
+- スクリーンショット: `docs/verification/screenshots/`
+
+## 制限（MVP）
+
+- 認証はデモ（架空ユーザー＋PIN）。Microsoft Entra ID連携はしていません。
+- サンドボックステストは提出内容のルール判定であり、LLMの実行結果ではありません。
+- MCPゲートウェイ・実行基盤・脆弱性調査・外部通知は未実装です（`docs/backlog.md`）。
+- 本番環境の変更は行いません。Previewは架空データ専用です。
+- GitHub Actions はローカルポリシー（`.github/workflows` の書込禁止）により未設定です。
+
+## ドキュメント
+
+- `docs/requirements.md` — 目的・主要フロー・受入条件・対象外
+- `docs/ui-design.md` — 画面・状態・デザイントークン（承認済み）
+- `docs/api.md` — API契約
+- `docs/db.md` — Schema・状態遷移・監査ハッシュ鎖・再現手順
+- `docs/security.md` — セキュリティ確認と残存リスク
+- `docs/test.md` / `docs/ui-test-plan.md` — テスト計画と結果
+- `docs/deployment.md` — Cloudflare Preview/Tunnel 手順
+- `docs/backlog.md` — 本番向け改善項目
+- `docs/adr/` — 設計判断（アーキテクチャ、UI設計承認）
