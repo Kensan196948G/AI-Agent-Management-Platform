@@ -45,6 +45,8 @@ AIエージェントの「作る・配る・縛る・見張る・止める」を
 
 ## 本番構成
 
+- 本番URL: https://agenthub.kensan1969.workers.dev （Cloudflare Access で所有者のみ。受入結果は `docs/verification/2026-12-04-production.md`）
+
 本番は Cloudflare Worker（静的配信と `/api` の中継）と、この PC 上の API・PostgreSQL（本番用DB）で構成する（`docs/adr/0003-production-architecture.md`、`docs/deployment.md`「本番」）。本番ではデモのエージェント・申請と共通PINを使わない（アカウントの氏名はSeedと同じ架空の名前で、PINは乱数）。主WebUI は、コンソールでログインしたアカウントで使う。
 
 ## 構成
