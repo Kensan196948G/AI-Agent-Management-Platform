@@ -1,5 +1,6 @@
 import { STEP_LABEL, type AuditEvent, type DashboardView, type RiskLevel, type Role, type ReviewStepKey, type SessionUser } from '@agenthub/shared';
 import type { DbPool } from '../db';
+import { expireLeases } from './requests';
 
 function iso(value: Date | string | null | undefined): string | null {
   return value ? new Date(value).toISOString() : null;
@@ -12,6 +13,7 @@ function canActOnStep(role: Role, stepKey: ReviewStepKey, assigneeRole: string, 
 }
 
 export async function getDashboard(pool: DbPool, user: SessionUser): Promise<DashboardView> {
+  await expireLeases(pool);
   const [countsResult, levelsResult, reviewsResult, requestsResult, leasesResult, eventsResult, suspendedResult] = await Promise.all([
     pool.query(
       `select

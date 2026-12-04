@@ -1,6 +1,9 @@
 import pg from 'pg';
 import { dbSettings, type DbSettings } from './config';
 
+// date型は文字列のまま扱う。Dateに変換すると、UTCより進んだタイムゾーンで前日にずれる。
+pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value);
+
 export type DbPool = pg.Pool;
 export type DbClient = pg.PoolClient;
 

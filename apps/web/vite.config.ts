@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react';
 
 const API_PROXY = {
   '/api': {
-    target: 'http://127.0.0.1:19750',
+    // 別ポートのAPIで検証するときだけ上書きする。
+    target: process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:19750',
     changeOrigin: false,
   },
 };

@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs';
 import { defineConfig } from '@playwright/test';
 
 const baseURL = process.env.SAMPLE_BASE_URL ?? 'http://127.0.0.1:19762';
-const executablePath =
-  process.env.CHROME_PATH ?? '/home/kensan/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+const localChrome = '/home/kensan/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+// 指定が無くローカルのブラウザも無い環境（CI）では、Playwrightが導入したものを使う。
+const executablePath = process.env.CHROME_PATH ?? (existsSync(localChrome) ? localChrome : undefined);
 
 /**
  * サンプルUI × DBブリッジ専用のE2E。

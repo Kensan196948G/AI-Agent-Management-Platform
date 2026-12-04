@@ -63,7 +63,8 @@ test('DBのデータがサンプルUIに表示され、監査ログの検証が�
   expect(state.agents).toHaveLength(7);
   expect(state.agents.map((agent) => agent.id)).toContain('AGT-2026-0001');
   expect(state.reviewCount).toBeGreaterThanOrEqual(2);
-  expect(state.lendings).toBe(2);
+  // Seedの貸出は2件だが、返却済みの1件は「貸出中」に含めない。
+  expect(state.lendings).toBe(1);
   expect(state.audit).toBeGreaterThan(0);
 
   await page.getByText('監査ログ').first().click();
@@ -209,4 +210,153 @@ test('S03 工房の新規提出がDBに反映される', async ({ page, request 
   const created = body.agents.find((agent) => agent.name === name);
   expect(created, `created agent not found: ${name}`).toBeTruthy();
   expect(created?.status).toBe('in_review');
+});
+
+async function agentStatuses(request: APIRequestContext): Promise<Array<{ id: string; name: string; status: string; version: number }>> {
+  await apiLogin(request);
+  const list = await request.get('/api/agents?view=all');
+  expect(list.ok()).toBe(true);
+  return (await list.json()).agents;
+}
+
+test('S05 返却がDBに反映される', async ({ page, request }) => {
+  await openApp(page);
+  await page.getByText('受払・承認').first().click();
+  await page.locator('[data-act="lendTab"][data-v="l"]').click();
+  const buttons = page.locator('[data-act="returnLend"]');
+  const before = await buttons.count();
+  expect(before).toBeGreaterThan(0);
+  await buttons.first().click();
+  await expect
+    .poll(async () => {
+      await apiLogin(request);
+      const body = await (await request.get('/api/leases')).json();
+      return body.leases.filter((lease: { status: string }) => lease.status === 'active').length;
+    })
+    .toBe(before - 1);
+});
+
+test('S09→S05 停止中のエージェントの再開申請を承認するとDBが再開する', async ({ page, request }) => {
+  await openApp(page);
+  await page.getByText('緊急停止').first().click();
+  await page.locator('[data-act="resumeReq"]').first().click();
+  // ロールを切り替えて読み直しても、再開申請は残る。
+  await switchRole(page, 'approver');
+  await switchRole(page, 'admin');
+  await page.getByText('受払・承認').first().click();
+  await page.locator('[data-act="lendTab"][data-v="q"]').click();
+  const requestId = await page.evaluate(() => {
+    const S = (window as unknown as { __S: { requests: Array<{ id: string; type: string }> } }).__S;
+    return S.requests.find((item) => item.type === '再開申請')?.id ?? '';
+  });
+  expect(requestId).not.toBe('');
+  await page.locator(`[data-act="selReq"][data-id="${requestId}"]`).first().click();
+  const checks = page.locator('[data-act="chk"]');
+  for (let index = 0; index < (await checks.count()); index += 1) await checks.nth(index).click();
+  await page.locator('[data-act="approve"]').first().click();
+  await expect
+    .poll(async () => (await agentStatuses(request)).find((agent) => agent.name === '工事日報の週次要約')?.status)
+    .toBe('published');
+});
+
+test('S03 差し戻し後の再提出がDBに第2版として反映される', async ({ page, request }) => {
+  const target = (await agentStatuses(request)).find((agent) => agent.name.startsWith('[E2E-LAB]'));
+  expect(target).toBeTruthy();
+  const detail = (await (await request.get(`/api/agents/${target!.id}`)).json()).agent;
+  const current = detail.reviews.find((review: { status: string }) => review.status === 'current');
+  await request.post('/api/auth/login', { data: { login: current.assigneeRole, pin: '1234' } });
+  const rejected = await request.post(`/api/agents/${target!.id}/reviews/${current.stepKey}/decision`, {
+    data: { decision: 'rejected', comment: 'E2E: 再提出の確認のため差し戻し' },
+  });
+  expect(rejected.ok()).toBe(true);
+
+  await openApp(page);
+  await switchRole(page, 'dev');
+  const reviewId = await page.evaluate((name) => {
+    const S = (window as unknown as { __S: { requests: Array<{ id: string; title: string; type: string }> } }).__S;
+    return S.requests.find((item) => item.type === '新規登録' && item.title.startsWith(name))?.id ?? '';
+  }, target!.name);
+  expect(reviewId).not.toBe('');
+  await page.getByText('審査・最終承認').first().click();
+  await page.evaluate((id) => {
+    (window as unknown as { __S: { ui: { flowSel: string } } }).__S.ui.flowSel = id;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }, reviewId);
+  await page.locator(`[data-act="revise"][data-id="${reviewId}"]`).first().click();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    (window as unknown as { __S: { ui: { wz: { step: number } } } }).__S.ui.wz.step = 6;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  await page.locator('[data-act="runTest"]').click();
+  await page.waitForTimeout(2600);
+  await page.locator('[data-act="wzNext"]').click();
+  await page.locator('[data-act="wzSubmit"]').click();
+  await expect
+    .poll(async () => {
+      const agent = (await agentStatuses(request)).find((item) => item.id === target!.id);
+      return `${agent?.status}:v${agent?.version}`;
+    })
+    .toBe('in_review:v2');
+});
+
+test('S04 L3の試験運用を利用者が承認できる', async ({ page, request }) => {
+  await openApp(page);
+  await switchRole(page, 'user');
+  await page.getByText('審査・最終承認').first().click();
+  await page.evaluate(() => {
+    const S = (window as unknown as { __S: { ui: { flowSel: string | null }; requests: Array<{ id: string; title: string; type: string }> } }).__S;
+    S.ui.flowSel = S.requests.find((item) => item.type === '新規登録' && item.title.indexOf('パッケージ更新の適用') >= 0)?.id ?? null;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  const checks = page.locator('[data-act="stChk"]');
+  await expect(checks).toHaveCount(3);
+  for (let index = 0; index < 3; index += 1) await checks.nth(index).click();
+  await page.locator('[data-in="stCm"]').fill('E2E: 試験運用の評価');
+  await page.locator('[data-act="stApprove"]').click();
+  await expect
+    .poll(async () => {
+      const agent = (await agentStatuses(request)).find((item) => item.name.startsWith('パッケージ更新の適用'));
+      const detail = (await (await request.get(`/api/agents/${agent!.id}`)).json()).agent;
+      return detail.reviews.find((review: { stepKey: string }) => review.stepKey === 'trial')?.status;
+    })
+    .toBe('approved');
+});
+
+test('APIが拒否する短い停止理由では、画面もDBも停止しない', async ({ page, request }) => {
+  await openApp(page);
+  await page.getByText('緊急停止').first().click();
+  await page.locator('[data-act="killSel"]').filter({ hasText: '稼働中' }).first().click();
+  const before = (await agentStatuses(request)).filter((agent) => agent.status === 'suspended').length;
+  await page.locator('#kreason').fill('漏洩');
+  await page.locator('[data-act="doKill"]').click();
+  await expect(page.getByText('停止理由は5文字以上で記入してください')).toBeVisible();
+  await page.waitForTimeout(3200);
+  expect((await agentStatuses(request)).filter((agent) => agent.status === 'suspended').length).toBe(before);
+});
+
+test('S09 全体停止は確認後にDBへ反映される', async ({ page, request }) => {
+  await openApp(page);
+  await page.getByText('緊急停止').first().click();
+  await page.locator('[data-act="killSel"]').first().click();
+  await page.locator('[data-act="killScope"][data-v="all"]').click();
+  await page.locator('#kreason').fill('E2E: DBブリッジ経由の全体停止');
+  await page.locator('[data-act="doKill"]').click();
+  await page.waitForTimeout(1000);
+  // 確認ダイアログで実行するまではDBを変更しない。
+  expect((await agentStatuses(request)).some((agent) => agent.status === 'published')).toBe(true);
+  await page.locator('#cfok').click();
+  await expect
+    .poll(async () => (await agentStatuses(request)).filter((agent) => agent.status === 'published').length)
+    .toBe(0);
+});
+
+test('S10 改ざんチェックはDBの監査ログも検証する', async ({ page }) => {
+  const errors = await openApp(page);
+  await page.getByText('監査ログ').first().click();
+  await page.locator('[data-act="verify"]').first().click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __DBVERIFY?: { valid: boolean } }).__DBVERIFY?.valid))
+    .toBe(true);
+  expect(errors).toEqual([]);
 });

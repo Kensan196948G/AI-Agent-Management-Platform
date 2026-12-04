@@ -43,12 +43,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(cookie);
   await app.register(cors, {
     origin: (origin, callback) => {
-      if (!origin) return callback(null, true);
-      if (config.corsOrigins.includes(origin)) return callback(null, true);
-      if (config.corsOriginSuffix && new URL(origin).hostname.endsWith(config.corsOriginSuffix)) {
-        return callback(null, true);
-      }
-      return callback(null, false);
+      callback(null, !origin || isAllowedOrigin(origin));
     },
     credentials: true,
   });
@@ -113,6 +108,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           message: '入力内容を確認してください',
           details: error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
         },
+      });
+    }
+    // 不正な形式のID・日付はPostgreSQLが拒否する。内部エラーではなく入力エラーとして返す。
+    if (['22P02', '22007', '22008'].includes((error as { code?: string }).code ?? '')) {
+      return reply.code(400).send({
+        error: { code: 'VALIDATION_ERROR', message: 'IDまたは日付の形式が正しくありません' },
       });
     }
     const message = error instanceof Error ? error.message : String(error);
