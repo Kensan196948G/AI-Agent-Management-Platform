@@ -1,0 +1,12 @@
+# Agent Hub 本番DBのバックアップを毎日 03:30 に実行する。
+# PC が止まっていて実行できなかった日は、次に起動したときに1回実行する（Persistent）。
+[Unit]
+Description=Daily Agent Hub production DB backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

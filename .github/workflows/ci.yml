@@ -50,6 +50,19 @@ jobs:
           pnpm db:migrate
           pnpm db:seed
           pnpm db:verify
+      - name: DBバックアップ → 別DBへ復元 → DB検証
+        run: |
+          shellcheck scripts/ops/backup-db.sh
+          export AGENTHUB_BACKUP_DB=agenthub_ci AGENTHUB_BACKUP_DIR="$RUNNER_TEMP/backups"
+          # 保持の確認用に、期限切れの古いファイルを9個置く（新しい順に7個は残る）
+          mkdir -p "$AGENTHUB_BACKUP_DIR"
+          for i in $(seq 1 9); do touch -d "-$((20 + i)) days" "$AGENTHUB_BACKUP_DIR/agenthub_ci-old$i.dump"; done
+          bash scripts/ops/backup-db.sh
+          test "$(find "$AGENTHUB_BACKUP_DIR" -name 'agenthub_ci-*.dump' | wc -l)" -eq 7
+          dump=$(find "$AGENTHUB_BACKUP_DIR" -name 'agenthub_ci-2*.dump')
+          createdb agenthub_restore
+          pg_restore --no-owner -d agenthub_restore "$dump"
+          DATABASE_URL=postgres://ci@127.0.0.1:5432/agenthub_restore pnpm db:verify
       - name: 主WebUI × DBブリッジ E2E
         run: |
           pnpm --filter @agenthub/web exec playwright install --with-deps chromium

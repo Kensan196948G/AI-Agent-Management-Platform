@@ -122,6 +122,30 @@ cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --
 - 本番の PIN ファイル、DB のパスワード、Tunnel のトークンは、リポジトリにもログにも置かない。
 - ステージングの主WebUI は、デモPIN による自動ログインのまま変えない。
 
+### 本番のバックアップ（毎日）
+
+| 項目 | 値 |
+| --- | --- |
+| スクリプト | `scripts/ops/backup-db.sh`（本番チェックアウトのものを使う。`pg_dump -Fc`、`pg_restore --list` で読めることを確かめてから保存） |
+| 実行 | systemd のユーザータイマー `agenthub-backup.timer`（毎日 03:30。PC が止まっていた日は次の起動時に1回実行） |
+| 保存先 | `~/.local/state/agenthub/backups/agenthub_prod-<UTC日時>.dump`（ディレクトリ 700、ファイル 600） |
+| 保持 | 14日。ただし新しい順に7個は日数に関係なく残す |
+| 検証 | CI でバックアップ → 別DBへ復元 → `db:verify` を毎回実行する |
+
+導入（この PC で1回だけ。本番API・Tunnel の自動起動ではない）:
+
+1. `ops/systemd/agenthub-backup.service` と `.timer` を `~/.config/systemd/user/` に置く。
+2. `systemctl --user daemon-reload` のあと `systemctl --user enable --now agenthub-backup.timer`。ログイン前もタイマーが動くよう、ユーザーの linger を有効にしておく。
+3. `systemctl --user start agenthub-backup.service` で1回実行し、保存先にファイルができたことを確かめる。
+
+確認と復元:
+
+- 実行結果は `journalctl --user -u agenthub-backup.service`、次回の予定は `systemctl --user list-timers agenthub-backup.timer`。
+- 復元は、必ず別の DB へ戻して確かめてから入れ替える。`createdb <別DB>` → `pg_restore --no-owner -d <別DB> <ファイル>` → `PGDATABASE=<別DB> pnpm db:verify`。
+- この PC には PostgreSQL のクライアントが複数の版ある。取得はサービスで `PGCLUSTER=16/main`（本番DBの版）に固定している。復元も同じく `PGCLUSTER=16/main` を付けて実行する（取得より古い版の `pg_restore` では読めない）。
+- 止め方: `systemctl --user disable --now agenthub-backup.timer`。
+- このバックアップは同じ PC のディスクに置く。ディスク故障に備えるには、別の場所への複製が別途必要（残課題）。
+
 ## 注意・制約
 
 - `wrangler.toml` はリポジトリに置かない（ローカルポリシーでデプロイ定義の書込が禁止されているため）。Pages Functions は `apps/web/functions` に置き、環境変数はコード内の既定値（`API_ORIGIN`）で上書きする。
