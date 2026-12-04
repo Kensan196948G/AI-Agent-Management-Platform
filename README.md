@@ -7,6 +7,8 @@ AIエージェントの「作る・配る・縛る・見張る・止める」を
   - 添付の `AI Agent Management Platform オフラインサンプル V1.2.html` の11画面・操作・デザインをそのまま使用。
   - データは **ローカルPostgreSQL（Agent Hub API）** に接続: エージェント台帳・審査・利用申請・貸出・監査ログ・通知。
   - 原本HTMLは `/raw` で配信（SHA-256一致）。`/` は配信時に `db-bridge.js` を注入します。
+  - 反映される操作: 利用申請・承認/却下・返却・段階審査・緊急停止（1体/同一版/全体）・再開・工房の提出と再提出。取り下げは未対応。
+  - 参照できるデータはロールごとに個別APIと同じ範囲。
   - 権限/ポリシー・実行監視・脆弱性調査・資産台帳・実行統計はサンプルのデモデータのまま。
 - **実DB版コンソール（作成→審査→公開、申請→鍵、停止→再開）**: https://agenthub-console.mirai-dx-platform.com
   - Cloudflare Tunnel → Vite preview → Fastify API → ローカルPostgreSQL。架空Seedのみ。
@@ -103,10 +105,11 @@ PINは全員 `1234`（デモ専用）。ログイン画面にも案内を表示�
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm test                    # 37件（ドメイン14 / API 23）
+pnpm test                    # 46件（ドメイン14 / API 23 / 整合性・参照範囲9）
+pnpm audit                   # 開発依存を含む脆弱性監査
 pnpm build
 pnpm --filter @agenthub/web test:e2e       # 実DB版コンソールのUI E2E 10件（API/Web起動が必要）
-pnpm --filter @agenthub/web test:e2e:sample  # サンプルUI×DBブリッジのE2E 5件（API 19760 / サンプル 19762 が必要）
+pnpm --filter @agenthub/web test:e2e:sample  # サンプルUI×DBブリッジのE2E 12件（API 19760 / サンプル 19762 が必要）
 pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
 ```
 
@@ -122,7 +125,7 @@ pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
 - 本番環境の変更は行いません。Previewは架空データ専用です。
 - 主WebUIはサンプルのUIにDBブリッジを注入しています。ポリシー・実行監視・脆弱性調査・資産台帳・実行統計はデモデータのままです。
 - 公開URLのサンプルはデモPINで自動ログインするため、閲覧者がデモDBを操作できます。実データは置かず、外部公開時はCloudflare Accessを設定してください。
-- GitHub Actions はローカルポリシー（`.github/workflows` の書込禁止）により未設定です。
+- CI（`.github/workflows/ci.yml`）はPRと`main`で実行します。`main`の必須チェック指定（ブランチ保護）は未設定です。
 - OpenDesign は `http://127.0.0.1:5173` で起動できます（`docs/deployment.md`）。公開TunnelはAPIが無認証のため停止しています。
 
 ## ドキュメント

@@ -22,16 +22,23 @@ MVPでは実装しないが、正式版へ進む場合に必要な項目。
 
 ## P3: 品質・運用
 
-13. **CI/CD**: GitHub Actions（型検査・Lint・テスト・E2E・Migration検証）。本セッションではローカルポリシー（`.github/workflows` の書込禁止）で作成不可。手動で追加する場合は `.github/workflows/ci.yml` に `pnpm typecheck && pnpm lint && pnpm test && pnpm build` を定義する。
+13. **CI/CD**: CIは `.github/workflows/ci.yml` で実装済み。残り: コンソールUI E2EのCI追加、`main` のブランチ保護で `verify` / `security` を必須化（未設定）。
 14. **E2Eの拡充**: 全部面、権限別、エラー注入、アクセシビリティ（axe）。
 15. **モバイル対応**: 現場からの利用申請・停止申請に限定したレスポンシブ。
 16. **バックアップ自動化**: pg_dumpの定期取得、復旧訓練。
 17. **パフォーマンス**: 一覧のページネーション、インデックス見直し、N+1の解消。
 
+## 主WebUI（サンプル + DB）で未対応の操作
+
+- 申請の取り下げ: APIがないためDBに反映されない（画面に注意を表示）。
+- 承認で発行した鍵は表示しない。利用者による返却もできない（どちらもコンソール版を使う）。
+- security / auditor の申請参照範囲を `docs/ui-design.md` の表に合わせるか、表を改めるかの仕様確定。
+- 再開申請: ブラウザ内の手続き。承認した時点でDBの再開APIを呼ぶ。ページ再読込で申請は消える。
+- 監査ログのCSV/JSON出力と画面の鎖表示は、画面が受け取った直近分が対象。全件の出力はコンソール版を使う。
+
 ## 既知の制約（環境起因）
 
 - Pages のカスタムドメインをプロジェクトへ紐付けるには Pages Write 権限が必要（MCPトークンには無い）。Tunnelで代替中。
 
-- `.github/workflows/*` の書込は self-evolution policy gate により拒否（DEPLOY=critical）。
 - 本ホストから `*.pages.dev` への外向き接続がポリシーでブロックされる。
 - OpenDesign は未起動・モデル認証未設定のため、設計はオフラインサンプル準拠（承認対象）。
