@@ -29,6 +29,11 @@ function isAllowedOrigin(origin: string): boolean {
 export interface AppDeps {
   pool: DbPool;
   logger?: boolean;
+  /**
+   * Cloudflare Workers では処理中に時計が進まないため、プラグイン起動の待ち時間判定が誤って時間切れになる。
+   * Workers から呼ぶときだけ 0（判定なし）を渡す。
+   */
+  pluginTimeout?: number;
 }
 
 const PUBLIC_PATHS = ['/api/health', '/api/auth/login', '/api/auth/demo-users'];
@@ -38,6 +43,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     logger: deps.logger === false ? false : { level: config.logLevel },
     trustProxy: true,
     bodyLimit: 512 * 1024,
+    ...(deps.pluginTimeout === undefined ? {} : { pluginTimeout: deps.pluginTimeout }),
   });
 
   await app.register(cookie);

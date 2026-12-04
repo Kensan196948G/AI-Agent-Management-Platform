@@ -28,15 +28,18 @@ function loginRateKey(request: FastifyRequest): string {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
-  // デモ用のログイン候補。PINは含めない（PINは4桁のデモ値で、画面にヒントを表示する）。
+  // ログイン候補。PINは含めない。demo は共通のデモPIN、production は管理者が配布したPINを使う。
   app.get('/api/auth/demo-users', async () => {
     const result = await deps.pool.query<UserRow>(
       `select id, login, name, role, department, password_salt, password_hash from app_users order by
          case role when 'admin' then 1 when 'developer' then 2 when 'security' then 3 when 'approver' then 4 when 'user' then 5 else 6 end`,
     );
+    const production = config.appMode === 'production';
     return {
-      demo: true,
-      hint: 'デモ用PINはログイン画面の案内を参照してください（架空の利用者・架空のデータ）',
+      demo: !production,
+      hint: production
+        ? 'PINは管理者から配布されたものを使用してください'
+        : 'デモ用PINはログイン画面の案内を参照してください（架空の利用者・架空のデータ）',
       users: result.rows.map((u) => ({ login: u.login, name: u.name, role: u.role, department: u.department })),
     };
   });
@@ -84,7 +87,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: AppDeps): P
           action: 'auth.login',
           targetType: 'user',
           targetId: row.id,
-          detail: { login: row.login, demo: true },
+          detail: { login: row.login, demo: config.appMode !== 'production' },
         }),
       );
       const user: SessionUser = {

@@ -12,7 +12,17 @@ function loadEnv(): void {
 
 loadEnv();
 
+export type AppMode = 'demo' | 'production';
+
+/** 動作モード。未設定は demo（ステージング・検証用の既定）。綴り違いで demo に落ちないよう不正値は拒否する。 */
+export function parseAppMode(value: string | undefined): AppMode {
+  if (value === undefined || value === '') return 'demo';
+  if (value === 'demo' || value === 'production') return value;
+  throw new Error(`APP_MODE must be "demo" or "production": ${value}`);
+}
+
 export const config = {
+  appMode: parseAppMode(process.env.APP_MODE) as AppMode,
   port: Number(process.env.PORT ?? 19750),
   host: process.env.HOST ?? '127.0.0.1',
   nodeEnv: process.env.NODE_ENV ?? 'development',
