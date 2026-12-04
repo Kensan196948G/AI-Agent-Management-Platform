@@ -37,11 +37,25 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: AppDeps): P
     { config: { rateLimit: { max: config.nodeEnv === 'test' ? 1000 : 10, timeWindow: '1 minute' } } },
     async (request, reply) => {
       const body = loginSchema.parse(request.body);
+      // 期限切れセッションを掃除してから認証する。
+      await deps.pool.query(`delete from sessions where expires_at < now()`);
       const result = await deps.pool.query<UserRow>(`select * from app_users where login = $1`, [body.login]);
       const row = result.rows[0];
-      if (!row) throw unauthorized('ログインIDまたはPINが違います');
-      const ok = await verifyPin(body.pin, row.password_salt, row.password_hash);
-      if (!ok) throw unauthorized('ログインIDまたはPINが違います');
+      const ok = row ? await verifyPin(body.pin, row.password_salt, row.password_hash) : false;
+      if (!row || !ok) {
+        await withTransaction(deps.pool, (client) =>
+          writeAudit(client, {
+            actorId: null,
+            actorName: '未認証',
+            actorRole: 'system',
+            action: 'auth.login_failed',
+            targetType: 'user',
+            targetId: row?.id ?? 'unknown',
+            detail: { login: body.login, reason: 'invalid_credentials' },
+          }),
+        );
+        throw unauthorized('ログインIDまたはPINが違います');
+      }
 
       const { token, expiresAt } = await createSession(deps.pool, row.id);
       setSessionCookie(reply, token, expiresAt);

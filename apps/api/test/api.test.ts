@@ -48,6 +48,46 @@ describe('認証', () => {
     expect(response.statusCode).toBe(401);
   });
 
+  it('失敗したログインは監査ログに残る（PINは残さない）', async () => {
+    const failed = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { login: 'admin', pin: '9999' },
+    });
+    expect(failed.statusCode).toBe(401);
+    const auditor = await login(app, 'auditor');
+    const logs = await app.inject({ method: 'GET', url: '/api/audit-logs', headers: authHeaders(auditor) });
+    const entry = logs.json().logs.find((l: { action: string }) => l.action === 'auth.login_failed');
+    expect(entry).toBeTruthy();
+    expect(JSON.stringify(entry)).not.toContain('9999');
+  });
+
+  it('許可されていないOriginからの状態変更を拒否する（CSRF対策）', async () => {
+    const developer = await login(app, 'developer');
+    const denied = await app.inject({
+      method: 'POST',
+      url: '/api/agents',
+      headers: { ...authHeaders(developer), origin: 'https://evil.example' },
+      payload: validAgent,
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const allowed = await app.inject({
+      method: 'POST',
+      url: '/api/agents',
+      headers: { ...authHeaders(developer), origin: 'http://127.0.0.1:19751' },
+      payload: validAgent,
+    });
+    expect(allowed.statusCode).toBe(201);
+  });
+
+  it('セキュリティヘッダーを返す', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/health' });
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.headers['x-frame-options']).toBe('DENY');
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
   it('ログイン候補にはPINを含めない', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/auth/demo-users' });
     expect(response.statusCode).toBe(200);

@@ -15,6 +15,16 @@ import { registerAuditRoutes } from './routes/audit';
 import { registerMasterRoutes } from './routes/masters';
 import { registerHealthRoutes } from './routes/health';
 
+function isAllowedOrigin(origin: string): boolean {
+  if (config.corsOrigins.includes(origin)) return true;
+  if (!config.corsOriginSuffix) return false;
+  try {
+    return new URL(origin).hostname.endsWith(config.corsOriginSuffix);
+  } catch {
+    return false;
+  }
+}
+
 export interface AppDeps {
   pool: DbPool;
   logger?: boolean;
@@ -68,6 +78,25 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!request.user) {
       throw new ApiError(401, 'UNAUTHORIZED', 'ログインが必要です');
     }
+  });
+
+  // CSRF対策: 状態変更リクエストの Origin を許可リストで確認する（Cookie認証のため）。
+  app.addHook('preValidation', async (request) => {
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return;
+    const origin = request.headers.origin;
+    if (!origin) return; // ブラウザ以外のクライアントはOriginを送らない
+    if (!isAllowedOrigin(origin)) {
+      throw new ApiError(403, 'FORBIDDEN', '許可されていないOriginからの操作です');
+    }
+  });
+
+  // セキュリティヘッダー（APIレスポンスに最小限を付与）
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'no-referrer');
+    reply.header('cache-control', 'no-store');
+    return payload;
   });
 
   app.setErrorHandler((error, request, reply) => {
