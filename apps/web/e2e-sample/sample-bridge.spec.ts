@@ -15,7 +15,7 @@ async function openApp(page: Page): Promise<string[]> {
     undefined,
     { timeout: 30_000 },
   );
-  const start = page.getByRole('button', { name: /自分で操作する/ });
+  const start = page.getByRole('button', { name: /利用を開始する/ });
   if (await start.count()) await start.click();
   await page.waitForTimeout(400);
   return errors;
@@ -446,5 +446,26 @@ test('本番表示: デモの画面と計測していない値を出さず、全
     location.hash = '#/dash';
   });
   await page.waitForTimeout(3500);
+  expect(errors).toEqual([]);
+});
+
+test('案内画面は本番向けの文章で、表示していない機能を紹介しない', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => Boolean((window as unknown as { __DB?: { source?: string } }).__DB?.source === 'db'));
+  const check = async () => {
+    const text = await page.locator('#modal .modal.wel').innerText();
+    for (const word of ['脆弱性', '関所', 'ライブ', 'サンプル', 'OFFLINE', 'デモ', '体験', 'GATEWAY', '自動解説']) {
+      expect(text, word).not.toContain(word);
+    }
+    expect(text).toContain('利用を開始する');
+  };
+  await check();
+  await page.getByRole('button', { name: /利用を開始する/ }).click();
+  await expect(page.locator('#toasts')).toContainText('左のメニューから各画面を利用できます');
+  // 「はじめに」から開き直しても同じ文章になる。
+  await page.locator('#helpb').click();
+  await check();
   expect(errors).toEqual([]);
 });

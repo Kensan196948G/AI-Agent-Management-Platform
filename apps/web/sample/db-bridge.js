@@ -239,7 +239,75 @@
     if (alerts && currentRoute() === 'dash') window.dispatchEvent(new HashChangeEvent('hashchange'));
   }
 
+  /** 最初の案内画面（サンプルの紹介文）を本番向けの文章にする。表示している7画面の機能だけを紹介する。 */
+  var WELCOME_FEATURES = [
+    ['catalog', 'カタログで公開中のエージェントを探し、利用を申請'],
+    ['factory', '工房でエージェントを作成し、テストして提出'],
+    ['steps', '自動チェック・段階審査・最終承認を経て公開'],
+    ['swap', '利用申請の承認と、期限付きの鍵の発行・返却'],
+    ['stop', '異常時は1体・同じ版・全体の単位で緊急停止'],
+    ['link', '監査ログをハッシュの鎖で記録し、改ざんを検知'],
+  ];
+
+  function iconHtml(name) {
+    return '<svg class="ic"><use href="#i-' + name + '"/></svg>';
+  }
+
+  function rewriteWelcome() {
+    var dialog = document.querySelector('#modal .modal.wel');
+    if (!dialog || dialog.getAttribute('data-db-welcome') === 'done') return;
+    dialog.setAttribute('data-db-welcome', 'done');
+    var hero = dialog.querySelector('.hero');
+    if (hero) {
+      var tag = hero.querySelector('span.small');
+      if (tag) tag.textContent = 'AGENT HUB';
+      var lead = hero.querySelector('p');
+      if (lead) {
+        lead.textContent =
+          'AIエージェントの作成・審査・公開・利用申請・停止・記録を、1つの基盤でまとめて管理します。';
+      }
+      // 関所（ゲートウェイ）の図は、未実装の機能を示すため表示しない。
+      var figure = hero.querySelector(':scope > svg');
+      if (figure) figure.remove();
+    }
+    var grid = dialog.querySelector('.body .g.g2');
+    if (grid) {
+      grid.innerHTML = WELCOME_FEATURES.map(function (item) {
+        return '<div>' + iconHtml(item[0]) + ' ' + item[1] + '</div>';
+      }).join('');
+    }
+    var label = dialog.querySelector('.body .fl');
+    if (label) label.textContent = '利用するロールを選んでください（右上からいつでも切り替えられます）';
+    var note = dialog.querySelector('.body .note span');
+    if (note) {
+      note.textContent =
+        '操作の結果はデータベースに保存され、すべての操作が監査ログに記録されます。ロールごとに、表示と実行できる操作が異なります。';
+    }
+    var start = dialog.querySelector('[data-act="startApp"]');
+    if (start && start.firstChild && start.firstChild.nodeType === 3) start.firstChild.textContent = '利用を開始する';
+  }
+
+  /** 開始時のお知らせ（「体験できます」）を本番向けの文にする。 */
+  function rewriteToasts() {
+    var toasts = document.querySelectorAll('#toasts .toast span');
+    for (var index = 0; index < toasts.length; index += 1) {
+      if (toasts[index].textContent === 'ようこそ。左のメニューから各画面を体験できます') {
+        toasts[index].textContent = '左のメニューから各画面を利用できます';
+      }
+    }
+  }
+
+  function watchSampleText() {
+    var modalRoot = document.getElementById('modal');
+    if (modalRoot) new MutationObserver(rewriteWelcome).observe(modalRoot, { childList: true, subtree: true });
+    var toastRoot = document.getElementById('toasts');
+    if (toastRoot) new MutationObserver(rewriteToasts).observe(toastRoot, { childList: true, subtree: true });
+    rewriteWelcome();
+    rewriteToasts();
+  }
+
   function applyProductionView() {
+    watchSampleText();
     if (!document.getElementById('db-bridge-style')) {
       var style = document.createElement('style');
       style.id = 'db-bridge-style';
