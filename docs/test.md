@@ -26,6 +26,7 @@
 | Pages Function疎通 | `GET /api/health`（Pages経由） | **未検証**（本ホストの外向きポリシーで `*.pages.dev` へ到達できない） |
 | 依存監査 | `pnpm audit --prod` | **No known vulnerabilities found**（zod 4.6.7へ更新） |
 | DB復旧 | `pg_dump` → `pg_restore` → `db:verify` | 復元先で件数一致・監査鎖 valid（`docs/verification/2026-12-04-db-restore.md`） |
+| 空DB再現 | `createdb` → `db:migrate` → `db:seed` → API起動 → E2E | **19/19 PASS**（別DB・別ポート、`docs/verification/2026-12-04-clean-rebuild.md`） |
 | Preview API E2E | `pnpm --filter @agenthub/api e2e:preview` | **19/19 PASS**（Cloudflare Tunnel→API→PostgreSQL、`docs/verification/2026-12-04-preview-api-e2e.md`） |
 
 ## テストの内訳（37件）
