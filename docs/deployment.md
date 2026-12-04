@@ -88,6 +88,32 @@ cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --
 - 公開URLに対する自動確認（`SAMPLE_BASE_URL` / `E2E_BASE_URL` / `e2e:preview`）は認証で止まる。確認は127.0.0.1に対して行う。
 - この表より前の「公開URLでの確認結果」は、制限を追加する前の記録。
 
+## 本番（構築手順。設計は `docs/adr/0003-production-architecture.md`）
+
+本番は、ステージング（上記の Preview）とは別の DB・API プロセス・Tunnel・URL を使う。
+
+| 項目 | 値 |
+| --- | --- |
+| 公開URL | `https://agenthub.<アカウントのサブドメイン>.workers.dev`（Cloudflare Access で保護） |
+| Worker | `apps/edge`（`wrangler.jsonc`、静的ファイルは `pnpm --filter @agenthub/edge build`） |
+| API | この PC で `APP_MODE=production` の Fastify（127.0.0.1:19850） |
+| DB | `agenthub_prod`（実行用ロールは最小権限。デモデータなし） |
+| 経路 | Worker → Workers VPC サービス → 本番Tunnel → 127.0.0.1:19850 |
+
+手順（各段階の戻し方を併記）:
+
+1. DB とロールを作り、`db:migrate` を実行する。初期化は `db:bootstrap-prod -- --pin-file <リポジトリ外の絶対パス>` で行う（相対パスとリポジトリ内は拒否される）。`db:seed` は本番DBへの投入を拒否する。戻し方: 作成直後の DB を削除する。
+2. 本番API を次の環境変数で起動する。`APP_MODE=production`、`PORT=19850`、`PGDATABASE=agenthub_prod`（または `DATABASE_URL`）、`CORS_ORIGINS=<公開URL>`、`COOKIE_SECURE=1`。`CORS_ORIGIN_SUFFIX` は設定しない。本番モードでは、これらの不足・デモDB・デモアカウントの残存があると起動を拒否する。戻し方: プロセスを停止する。
+3. 本番Tunnel と Workers VPC サービスを作る。`wrangler.jsonc` の本番設定に `vpc_services` と `API_ORIGIN` を加える。戻し方: VPC サービスと Tunnel を削除する。
+4. Cloudflare Access アプリを先に作る（`agenthub.<サブドメイン>.workers.dev` を対象）。そのあと、マージ済みの commit から `wrangler deploy` で配備する。Access がない状態で公開しないこと。戻し方: `wrangler rollback`、または Worker を削除する。
+5. 受入条件を確認し、`docs/verification` に記録する。確認するのは Access・health・`/raw` の SHA-256・ログイン・別 Origin からの拒否・監査鎖・ログイン回数制限。回数制限は、送信元ごとに数えられていることを `x-ratelimit-remaining` で確かめる。
+
+注意:
+
+- `CORS_ORIGIN_SUFFIX` は空にする。`.workers.dev` を指定すると、他人の workers.dev からの要求も許可されてしまう。
+- 本番の PIN ファイル、DB のパスワード、Tunnel のトークンは、リポジトリにもログにも置かない。
+- ステージングの主WebUI は、デモPIN による自動ログインのまま変えない。
+
 ## 注意・制約
 
 - `wrangler.toml` はリポジトリに置かない（ローカルポリシーでデプロイ定義の書込が禁止されているため）。Pages Functions は `apps/web/functions` に置き、環境変数はコード内の既定値（`API_ORIGIN`）で上書きする。

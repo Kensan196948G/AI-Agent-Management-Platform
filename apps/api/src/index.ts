@@ -1,9 +1,17 @@
 import { buildApp } from './app';
 import { config } from './config';
 import { createPool } from './db';
+import { productionProblems } from './production-guard';
 
 async function main(): Promise<void> {
   const pool = createPool('app');
+  if (config.appMode === 'production') {
+    const problems = await productionProblems(pool, process.env);
+    if (problems.length > 0) {
+      await pool.end();
+      throw new Error(`本番モードで起動できません:\n- ${problems.join('\n- ')}`);
+    }
+  }
   const app = await buildApp({ pool });
 
   const shutdown = async (signal: string) => {

@@ -9,6 +9,10 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation() as { state?: { from?: string } };
   const [demoUsers, setDemoUsers] = useState<DemoUser[]>([]);
+  // 本番（API の APP_MODE=production）では共通PINの案内とデモの説明を出さない。
+  // null は未確定（読込中・取得失敗）。demo === true と確定したときだけ共通PINの案内を出す。
+  const [demo, setDemo] = useState<boolean | null>(null);
+  const [hint, setHint] = useState('');
   const [selected, setSelected] = useState('admin');
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -17,13 +21,24 @@ export function LoginPage() {
   useEffect(() => {
     api
       .demoUsers()
-      .then((result) => setDemoUsers(result.users))
+      .then((result) => {
+        setDemoUsers(result.users);
+        setDemo(result.demo === true);
+        setHint(result.hint ?? '');
+      })
       .catch((err: Error) => setError(err.message));
   }, []);
 
+  /** 主WebUI（/）から来た場合は、ログイン後に主WebUIへ戻す。戻り先は固定値だけを受け付ける。 */
+  const returnToMain = new URLSearchParams(window.location.search).get('return') === 'main';
+  const goNext = () => {
+    if (returnToMain) window.location.assign('/');
+    else navigate(location.state?.from ?? '/', { replace: true });
+  };
+
   useEffect(() => {
-    if (user) navigate(location.state?.from ?? '/', { replace: true });
-  }, [user, navigate, location.state?.from]);
+    if (user) goNext();
+  }, [user]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -31,7 +46,7 @@ export function LoginPage() {
     setBusy(true);
     try {
       await login(selected, pin);
-      navigate(location.state?.from ?? '/', { replace: true });
+      goNext();
     } catch (err) {
       if (err instanceof ApiError) setError(err.message);
       else setError('ログインに失敗しました。通信状態を確認してください。');
@@ -63,20 +78,26 @@ export function LoginPage() {
           <li>カタログからの利用申請と短期鍵の貸出</li>
           <li>1体・版・全体の緊急停止と鍵の失効</li>
         </ul>
-        <p style={{ marginTop: 10, fontSize: 11.5, color: '#7f93b2' }}>
-          この画面はデモです。表示される利用者・エージェント・申請はすべて架空のデータで、実際の社内情報は含みません。
-        </p>
+        {demo === true ? (
+          <p style={{ marginTop: 10, fontSize: 11.5, color: '#7f93b2' }}>
+            この画面はデモです。表示される利用者・エージェント・申請はすべて架空のデータで、実際の社内情報は含みません。
+          </p>
+        ) : null}
       </section>
 
       <section className="login-panel">
         <form className="login-card" onSubmit={submit} aria-label="ログイン">
           <div className="between" style={{ marginBottom: 4 }}>
             <h2>ログイン</h2>
-            <span className="badge amber">DEMO</span>
+            {demo === true ? <span className="badge amber">DEMO</span> : null}
           </div>
-          <p className="small muted">
-            ロールを選び、デモ用PINを入力してください。PINは全ユーザー共通で <b>1234</b> です（架空の利用者・架空のデータ）。
-          </p>
+          {demo === true ? (
+            <p className="small muted">
+              ロールを選び、デモ用PINを入力してください。PINは全ユーザー共通で <b>1234</b> です（架空の利用者・架空のデータ）。
+            </p>
+          ) : (
+            <p className="small muted">アカウントを選び、配布されたPINを入力してください。</p>
+          )}
 
           <div className="user-grid" role="radiogroup" aria-label="ロールの選択">
             {demoUsers.map((item) => {
@@ -137,7 +158,7 @@ export function LoginPage() {
             </button>
           </div>
           <div id="pin-hint" className="hint">
-            デモ用PIN: 1234。実運用ではMicrosoft Entra IDに置き換えます。
+            {demo === true ? 'デモ用PIN: 1234。実運用ではMicrosoft Entra IDに置き換えます。' : hint}
           </div>
           {error ? (
             <div id="login-error" className="alert critical" role="alert" style={{ marginTop: 10 }}>

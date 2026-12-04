@@ -35,6 +35,15 @@
   var STAGE_TO_STEP = { sec: 'security', pilot: 'trial', biz: 'business', final: 'final' };
 
   var sessionRole = null;
+  /**
+   * 'demo'（ステージング: ロールごとにデモPINで自動ログイン）または
+   * 'production'（本番: コンソールでログインしたアカウントを使い、ロールは固定）。
+   * API の /api/auth/demo-users の demo で判定する。
+   */
+  var MODE = 'unknown';
+  var sessionUser = null;
+  var SAMPLE_ROLE_OF = { admin: 'admin', developer: 'dev', approver: 'approver', security: 'sec', auditor: 'audit', user: 'user' };
+  var LOGIN_PAGE = '/console/login?return=main';
   var queue = Promise.resolve();
   var AUDIT_ROLE = { admin: true, sec: true, audit: true };
   var toolByKey = {};
@@ -86,6 +95,7 @@
         } catch {
           data = text;
         }
+        if (response.status === 401 && MODE === 'production') goToLogin();
         if (!response.ok) {
           var message = data && data.error ? data.error.message : 'HTTP ' + response.status;
           throw new Error(message);
@@ -104,7 +114,43 @@
 
   function ensure(role) {
     if (sessionRole === role) return Promise.resolve();
+    if (MODE === 'unknown') return Promise.reject(new Error('サーバーの状態を確認中です。しばらくしてから操作してください'));
+    if (MODE === 'production') {
+      // 本番ではデモPINを使わない。ロールの切替はログインし直してもらう。
+      return Promise.reject(new Error('ロールを切り替えるにはログインし直してください'));
+    }
     return login(role || 'admin');
+  }
+
+  function goToLogin() {
+    if (location.pathname !== '/' && location.pathname !== '/index.html') return;
+    location.assign(LOGIN_PAGE);
+  }
+
+  /** 画面のロール表示を、ログイン中のアカウントのロールに合わせる（サンプル側の切替処理は通さない）。 */
+  function showSessionRole(role) {
+    S.role = role;
+    var select = document.getElementById('role');
+    if (select) select.value = role;
+    var avatar = document.getElementById('av');
+    if (avatar && sessionUser) avatar.textContent = String(sessionUser.name || '').slice(0, 1);
+  }
+
+  /** 本番で別のロールが選ばれたとき: 確認のうえログアウトし、ログイン画面へ移る。 */
+  function switchAccount() {
+    var wanted = S.role;
+    showSessionRole(sessionRole);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    if (wanted === sessionRole) return;
+    var ok = window.confirm('ロールを切り替えるには、いったんログアウトしてログインし直します。よろしいですか？');
+    if (!ok) return;
+    api('/api/auth/logout', { method: 'POST', body: {} })
+      .catch(function () {
+        /* ログアウト済みでもログイン画面へ移る */
+      })
+      .then(function () {
+        location.assign(LOGIN_PAGE);
+      });
   }
 
   /** 再開申請はサンプルの画面内だけの手続きなので、停止中の間は再読込で消さない。 */
@@ -255,36 +301,47 @@
 
   function rewriteWelcome() {
     var dialog = document.querySelector('#modal .modal.wel');
-    if (!dialog || dialog.getAttribute('data-db-welcome') === 'done') return;
-    dialog.setAttribute('data-db-welcome', 'done');
-    var hero = dialog.querySelector('.hero');
-    if (hero) {
-      var tag = hero.querySelector('span.small');
-      if (tag) tag.textContent = 'AGENT HUB';
-      var lead = hero.querySelector('p');
-      if (lead) {
-        lead.textContent =
-          'AIエージェントの作成・審査・公開・利用申請・停止・記録を、1つの基盤でまとめて管理します。';
+    if (!dialog) return;
+    if (dialog.getAttribute('data-db-welcome') !== 'done') {
+      dialog.setAttribute('data-db-welcome', 'done');
+      var hero = dialog.querySelector('.hero');
+      if (hero) {
+        var tag = hero.querySelector('span.small');
+        if (tag) tag.textContent = 'AGENT HUB';
+        var lead = hero.querySelector('p');
+        if (lead) {
+          lead.textContent =
+            'AIエージェントの作成・審査・公開・利用申請・停止・記録を、1つの基盤でまとめて管理します。';
+        }
+        // 関所（ゲートウェイ）の図は、未実装の機能を示すため表示しない。
+        var figure = hero.querySelector(':scope > svg');
+        if (figure) figure.remove();
       }
-      // 関所（ゲートウェイ）の図は、未実装の機能を示すため表示しない。
-      var figure = hero.querySelector(':scope > svg');
-      if (figure) figure.remove();
+      var features = dialog.querySelector('.body .g.g2');
+      if (features) {
+        features.innerHTML = WELCOME_FEATURES.map(function (item) {
+          return '<div>' + iconHtml(item[0]) + ' ' + item[1] + '</div>';
+        }).join('');
+      }
+      var label = dialog.querySelector('.body .fl');
+      if (label) label.textContent = '利用するロールを選んでください（右上からいつでも切り替えられます）';
+      var note = dialog.querySelector('.body .note span');
+      if (note) {
+        note.textContent =
+          '操作の結果はデータベースに保存され、すべての操作が監査ログに記録されます。ロールごとに、表示と実行できる操作が異なります。';
+      }
+      var start = dialog.querySelector('[data-act="startApp"]');
+      if (start && start.firstChild && start.firstChild.nodeType === 3) start.firstChild.textContent = '利用を開始する';
     }
-    var grid = dialog.querySelector('.body .g.g2');
-    if (grid) {
-      grid.innerHTML = WELCOME_FEATURES.map(function (item) {
-        return '<div>' + iconHtml(item[0]) + ' ' + item[1] + '</div>';
-      }).join('');
+    // 本番: ロールの選択欄の代わりに、ログイン中のアカウントを示す（ログイン情報の取得後にも呼ばれる）。
+    if (MODE === 'production' && sessionUser) {
+      var roles = dialog.querySelector('.body .rolegrid');
+      if (roles && roles.style.display !== 'none') roles.style.display = 'none';
+      var account = dialog.querySelector('.body .fl');
+      var text = 'ログイン中のアカウント：' + sessionUser.name + '（ロールの切り替えはログインし直します）';
+      // 監視中の要素を書き換えるため、同じ内容なら書き換えない（監視の繰り返しを防ぐ）。
+      if (account && account.textContent !== text) account.textContent = text;
     }
-    var label = dialog.querySelector('.body .fl');
-    if (label) label.textContent = '利用するロールを選んでください（右上からいつでも切り替えられます）';
-    var note = dialog.querySelector('.body .note span');
-    if (note) {
-      note.textContent =
-        '操作の結果はデータベースに保存され、すべての操作が監査ログに記録されます。ロールごとに、表示と実行できる操作が異なります。';
-    }
-    var start = dialog.querySelector('[data-act="startApp"]');
-    if (start && start.firstChild && start.firstChild.nodeType === 3) start.firstChild.textContent = '利用を開始する';
   }
 
   /** 開始時のお知らせ（「体験できます」）を本番向けの文にする。 */
@@ -381,6 +438,19 @@
       .catch(function (error) {
         // 画面は先に進むため、DBに反映されなかったことは閉じるまで表示する。
         toastError('反映できませんでした: ' + (error && error.message ? error.message : String(error)), true);
+        if (MODE === 'production') {
+          // 本番ではデモPINで入り直せないため、ログイン中のアカウントを取り直す（未ログインならログイン画面へ）。
+          return api('/api/auth/me')
+            .then(function (data) {
+              sessionUser = data.user;
+              sessionRole = SAMPLE_ROLE_OF[data.user.role] || 'user';
+              showSessionRole(sessionRole);
+              return refresh();
+            })
+            .catch(function () {
+              /* 401 は api() がログイン画面へ移す */
+            });
+        }
         sessionRole = null;
         return refresh().catch(function () {
           /* noop */
@@ -478,17 +548,65 @@
   }
 
   /* ---------- データ参照 ---------- */
+  /** モードを判定する。判定できないまま demo として動くと、本番でデモPINのログインを試してしまうため止める。 */
+  function detectMode(attempt) {
+    var tries = attempt || 1;
+    return api('/api/auth/demo-users').then(
+      function (data) {
+        MODE = data && data.demo === false ? 'production' : 'demo';
+      },
+      function (error) {
+        if (tries >= 3) {
+          MODE = 'unknown';
+          toastError('サーバーに接続できません。時間をおいて再読み込みしてください（' + (error && error.message ? error.message : 'error') + '）', true);
+          throw error;
+        }
+        return new Promise(function (resolve) {
+          setTimeout(resolve, 1000 * tries);
+        }).then(function () {
+          return detectMode(tries + 1);
+        });
+      },
+    );
+  }
+
   function boot() {
     applyProductionView();
     installFallbackTargets();
-    run(function () {
-      return loadMasters().then(refresh);
+    detectMode().then(function () {
+      if (MODE === 'demo') {
+        run(function () {
+          return loadMasters().then(refresh);
+        });
+        return;
+      }
+      api('/api/auth/me').then(
+        function (data) {
+          sessionUser = data.user;
+          sessionRole = SAMPLE_ROLE_OF[data.user.role] || 'user';
+          showSessionRole(sessionRole);
+          rewriteWelcome();
+          run(function () {
+            return loadMasters().then(refresh);
+          });
+        },
+        function () {
+          goToLogin();
+        },
+      );
+    }, function () {
+      /* 判定できない間は何もしない（表示済みのエラーで再読み込みを案内） */
     });
   }
 
   /** 参照できる範囲はロールで違うため、切替のたびに読み直す。 */
   function syncRole() {
     if (S.role === sessionRole) return;
+    if (MODE === 'unknown') return;
+    if (MODE === 'production') {
+      switchAccount();
+      return;
+    }
     run(refresh);
   }
 

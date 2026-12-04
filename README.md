@@ -43,12 +43,17 @@ AIエージェントの「作る・配る・縛る・見張る・止める」を
 - 監査ログ（S10）: 追記専用＋SHA-256ハッシュ鎖、改ざん検知、CSV出力
 - ダッシュボード（S01）、ロール別ナビゲーション、ライト/ダークテーマ
 
+## 本番構成
+
+本番は Cloudflare Worker（静的配信と `/api` の中継）と、この PC 上の API・PostgreSQL（本番用DB）で構成する（`docs/adr/0003-production-architecture.md`、`docs/deployment.md`「本番」）。本番ではデモのエージェント・申請と共通PINを使わない（アカウントの氏名はSeedと同じ架空の名前で、PINは乱数）。主WebUI は、コンソールでログインしたアカウントで使う。
+
 ## 構成
 
 ```
 apps/api        Fastify + node-postgres のAPI（TypeScript）
 apps/web        Vite + React のSPA（PCブラウザ、1024px以上）
-apps/web/functions  Cloudflare Pages Functions（/api をトンネル先APIへ転送）
+apps/web/functions  Cloudflare Pages Functions（/api をトンネル先APIへ転送。旧Preview用）
+apps/edge       本番 Worker（主WebUI・/console・/api の中継）
 packages/shared API・UI・テスト共通の契約（ロール、レベル、承認ルート、検証ルール）
 docs            要件・UI設計・API・DB・テスト・配備・ADR・Backlog・検証記録
 apps/api/db     Migration・Seed・DB検証
@@ -88,6 +93,7 @@ pnpm dev:web     # http://127.0.0.1:19751 （/api は API へプロキシ）
 | `CORS_ORIGINS` / `CORS_ORIGIN_SUFFIX` | 直接アクセスを許可するOrigin |
 | `COOKIE_SECURE` | HTTPS配備で `1`（未指定でもHTTPSリクエスト時はSecure） |
 | `LOGIN_RATE_LIMIT_MAX` | ログイン試行の上限（既定10回/分） |
+| `APP_MODE` | `demo`（既定）/ `production`（本番。デモPINの案内と内部エラー文を出さない） |
 
 ## デモログイン
 
@@ -107,9 +113,9 @@ PINは全員 `1234`（デモ専用）。ログイン画面にも案内を表示�
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm test                    # 48件（ドメイン14 / API 23 / 整合性・参照範囲9 / ログイン制限2）
+pnpm test                    # 60件（ドメイン14 / API 23 / 整合性・参照範囲9 / ログイン制限2 / 本番設定12）
 pnpm audit                   # 開発依存を含む脆弱性監査
-pnpm build
+pnpm build                   # コンソールのビルド + 本番 Worker のビルドと wrangler dry-run
 pnpm --filter @agenthub/web test:e2e       # 実DB版コンソールのUI E2E 10件（API/Web起動が必要）
 pnpm --filter @agenthub/web test:e2e:sample  # サンプルUI×DBブリッジのE2E 13件（API 19760 / サンプル 19762 が必要）
 pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
@@ -124,7 +130,7 @@ pnpm --filter @agenthub/api e2e:preview    # Preview API 19ステップ
 - 認証はデモ（架空ユーザー＋PIN）。Microsoft Entra ID連携はしていません。
 - サンドボックステストは提出内容のルール判定であり、LLMの実行結果ではありません。
 - MCPゲートウェイ・実行基盤・脆弱性調査・外部通知は未実装です（`docs/backlog.md`）。
-- 本番環境の変更は行いません。Previewは架空データ専用です。
+- ステージング（Preview）は架空データ専用です。本番は別のDB・API・URLで構成します（「本番構成」）。
 - 主WebUIはサンプルのUIにDBブリッジを注入しています。ポリシー・実行監視・脆弱性調査・資産台帳・実行統計はデモデータのままです。
 - 3つの公開ホストはCloudflare Access（メールのワンタイムPIN、許可リスト）で保護しています。通過した人はデモPINの自動ログインでデモDBを操作できるため、実データは置きません。
 - CI（`.github/workflows/ci.yml`）はPRと`main`で実行します。`main`は`verify`と`security`の成功をマージの必須条件にしています（管理者は迂回できる設定です）。

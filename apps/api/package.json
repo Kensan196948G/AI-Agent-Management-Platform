@@ -12,6 +12,7 @@
     "db:migrate": "tsx db/scripts/migrate.ts",
     "db:seed": "tsx db/scripts/seed.ts",
     "db:verify": "tsx db/scripts/verify.ts",
+    "db:bootstrap-prod": "tsx db/scripts/bootstrap-prod.ts",
     "e2e:preview": "tsx scripts/preview-flows.ts"
   },
   "dependencies": {

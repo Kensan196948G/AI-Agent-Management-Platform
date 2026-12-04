@@ -1,6 +1,7 @@
 /** 専用DBの再現性確認。migrate → seed 後に実行する。 */
 import { verifyAuditChain } from '../../src/audit';
 import { createPool } from '../../src/db';
+import { config } from '../../src/config';
 
 async function main(): Promise<void> {
   const pool = createPool('app');
@@ -37,7 +38,8 @@ async function main(): Promise<void> {
     const problems: string[] = [];
     if (integrity.rows[0].published_without_code > 0) problems.push('published agent without agent_id');
     if (migrations.rows.length === 0) problems.push('no migrations applied');
-    if (counts.rows[0].agents === 0) problems.push('no agents seeded');
+    // 本番（APP_MODE=production）はデモデータを入れないため、エージェント0件を問題にしない。
+    if (counts.rows[0].agents === 0 && config.appMode !== 'production') problems.push('no agents seeded');
     if (!verification.valid) problems.push(`audit chain broken at seq ${verification.firstInvalidSeq}`);
 
     const report = {

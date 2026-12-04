@@ -1,0 +1,23 @@
+// Agent Hub 本番の Worker（静的配信 + /api の中継）。秘密情報はここに書かない。
+// 本番の Workers VPC サービスID は作成後に追加する（docs/deployment.md「本番」）。
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "agenthub",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-10",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    // Worker が /index.html などを直接取得するため、拡張子の自動リダイレクトは使わない。
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "vars": {
+    // ローカル確認用の既定値。本番は Tunnel 側のホスト名（VPC サービス経由）に置き換える。
+    "API_ORIGIN": "http://127.0.0.1:19850"
+  },
+  "observability": { "enabled": true }
+}

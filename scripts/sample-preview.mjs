@@ -10,14 +10,8 @@
  */
 import http from 'node:http';
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { BRIDGE_FILE, SAMPLE_FILE, injectBridge, readRawSample } from './sample-inject.mjs';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, '..');
-const SAMPLE_DIR = path.join(ROOT, 'apps/web/sample');
-const SAMPLE_FILE = path.join(SAMPLE_DIR, 'index.html');
-const BRIDGE_FILE = path.join(SAMPLE_DIR, 'db-bridge.js');
 const API_HOST = process.env.API_HOST ?? '127.0.0.1';
 const API_PORT = Number(process.env.API_PORT ?? 19750);
 const PORT = Number(process.env.SAMPLE_PORT ?? 19752);
@@ -28,10 +22,12 @@ if (!fs.existsSync(SAMPLE_FILE)) {
   process.exit(1);
 }
 
-const rawHtml = fs.readFileSync(SAMPLE_FILE, 'utf8');
-const injectedHtml = rawHtml.replace('</body>', '  <script src="/db-bridge.js" defer></script>\n</body>');
-if (injectedHtml === rawHtml) {
-  console.error('could not inject db-bridge.js (no </body>)');
+const rawHtml = readRawSample();
+let injectedHtml;
+try {
+  injectedHtml = injectBridge(rawHtml);
+} catch (error) {
+  console.error(error.message);
   process.exit(1);
 }
 
