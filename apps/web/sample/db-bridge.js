@@ -181,8 +181,8 @@
   }
 
   /** 書込とロール切替は順番に実行する（セッションCookieの取り違えを防ぐ）。 */
-  function run(task, role) {
-    var actingRole = role || S.role;
+  function run(task) {
+    var actingRole = S.role;
     queue = queue
       .then(function () {
         return ensure(actingRole);
@@ -453,7 +453,7 @@
         method: 'POST',
         body: { reason: request.purpose },
       }).then(refresh);
-    }, 'admin');
+    });
   }
 
   /* ---------- 緊急停止（S09） ---------- */
@@ -579,12 +579,8 @@
     var request = selectedRequest();
     if (!request || request.type !== '再開申請') return '';
     var completes = request.approvals.length + 1 >= request.need;
-    var byAdmin =
-      S.role === 'admin' ||
-      request.approvals.some(function (item) {
-        return item.role === 'admin';
-      });
-    return completes && !byAdmin ? '再開の承認には基盤管理者が必要です' : '';
+    // DBの再開APIは基盤管理者のみ。監査ログの実行者がずれないよう、完了させる承認は管理者本人に限る。
+    return completes && S.role !== 'admin' ? '再開の承認を完了できるのは基盤管理者です' : '';
   });
 
   if (document.readyState === 'loading') {
