@@ -16,7 +16,7 @@
 | 型検査 | `pnpm typecheck` | 成功（エラー0） |
 | Lint | `pnpm lint` | 成功（エラー0、警告0に修正済み） |
 | ドメインテスト | `pnpm test`（`test/domain.test.ts`） | 14件成功 |
-| API統合テスト | `pnpm test`（`test/api.test.ts`） | 21件成功（セキュリティ3件を追加） |
+| API統合テスト | `pnpm test`（`test/api.test.ts`） | 23件成功（L0/L4の承認ルートを追加） |
 | Migration | `pnpm db:migrate` | `001_init.sql` 適用 |
 | Seed | `pnpm db:seed` | users 6 / tools 18 / knowledge 6 / agents 7 / review_steps 30 / requests 3 / leases 2 / audit 46 |
 | DB再現性 | `pnpm db:verify` | `ok: true`、監査ハッシュ鎖 `valid: true`（46件） |
@@ -24,9 +24,11 @@
 | Tunnel疎通 | `GET https://agenthub-api-mvp.mirai-dx-platform.com/api/health` | 200 `{status:ok, db:ok}` |
 | Pages配備 | `wrangler pages deploy` | 成功（Deployment `aa0220c0`、Functionsバンドル済み） |
 | Pages Function疎通 | `GET /api/health`（Pages経由） | **未検証**（本ホストの外向きポリシーで `*.pages.dev` へ到達できない） |
+| 依存監査 | `pnpm audit --prod` | **No known vulnerabilities found**（zod 4.6.7へ更新） |
+| DB復旧 | `pg_dump` → `pg_restore` → `db:verify` | 復元先で件数一致・監査鎖 valid（`docs/verification/2026-12-04-db-restore.md`） |
 | Preview API E2E | `pnpm --filter @agenthub/api e2e:preview` | **19/19 PASS**（Cloudflare Tunnel→API→PostgreSQL、`docs/verification/2026-12-04-preview-api-e2e.md`） |
 
-## テストの内訳（35件）
+## テストの内訳（37件）
 
 - リスクレベル・承認ルート（L0/L2/L3/L4の段階、L4は2名）
 - サンドボックステスト6種の合否、書き込み道具と人の確認
@@ -41,6 +43,7 @@
 - 停止中の申請拒否、停止時の鍵失効→再開、セキュリティ担当の全体停止拒否
 - 監査ログの改ざん検知、閲覧権限
 - 失敗ログインの監査記録（PIN非記録）、Origin検査（CSRF）、セキュリティヘッダー
+- L0（セキュリティ審査なし）とL4（2名承認・同一ロール拒否）の承認ルート
 
 ## 未実施（WebUI・Preview実装後）
 

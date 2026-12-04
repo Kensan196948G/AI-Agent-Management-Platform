@@ -254,6 +254,116 @@ describe('審査と公開', () => {
     expect(resubmitted.json().result.version).toBe(2);
   });
 
+  it('L0はセキュリティ審査なしで公開できる', async () => {
+    const developer = await login(app, 'developer');
+    const approver = await login(app, 'approver');
+    const admin = await login(app, 'admin');
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/agents',
+      headers: authHeaders(developer),
+      payload: { ...validAgent, tools: ['doc-search'], knowledge: ['work-rules'] },
+    });
+    const { id } = created.json() as { id: string };
+    const submitted = await app.inject({ method: 'POST', url: `/api/agents/${id}/submit`, headers: authHeaders(developer) });
+    expect(submitted.statusCode).toBe(200);
+    expect(submitted.json().result.riskLevel).toBe(0);
+    expect(submitted.json().result.route.map((s: { key: string }) => s.key)).toEqual([
+      'auto_check',
+      'business',
+      'final',
+      'publish',
+    ]);
+    await app.inject({
+      method: 'POST',
+      url: `/api/agents/${id}/reviews/business/decision`,
+      headers: authHeaders(approver),
+      payload: { decision: 'approved', comment: 'L0の業務承認' },
+    });
+    const published = await app.inject({
+      method: 'POST',
+      url: `/api/agents/${id}/reviews/final/decision`,
+      headers: authHeaders(admin),
+      payload: { decision: 'approved', comment: 'L0の最終承認' },
+    });
+    expect(published.statusCode).toBe(200);
+    expect(published.json().result.agentStatus).toBe('published');
+  });
+
+  it('L4は最終承認が2名必要で、同一ロールの2回承認を拒否する', async () => {
+    const developer = await login(app, 'developer');
+    const security = await login(app, 'security');
+    const approver = await login(app, 'approver');
+    const user = await login(app, 'user');
+    const admin = await login(app, 'admin');
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/agents',
+      headers: authHeaders(developer),
+      payload: { ...validAgent, tools: ['prod-db-write'], knowledge: ['work-rules'] },
+    });
+    const { id } = created.json() as { id: string };
+    const submitted = await app.inject({ method: 'POST', url: `/api/agents/${id}/submit`, headers: authHeaders(developer) });
+    expect(submitted.statusCode).toBe(200);
+    const result = submitted.json().result;
+    expect(result.riskLevel).toBe(4);
+    expect(result.route.map((s: { key: string }) => s.key)).toEqual([
+      'auto_check',
+      'security',
+      'trial',
+      'business',
+      'final',
+      'publish',
+    ]);
+    expect(result.route.find((s: { key: string }) => s.key === 'final').requiredApprovals).toBe(2);
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/agents/${id}/reviews/security/decision`,
+      headers: authHeaders(security),
+      payload: { decision: 'approved', comment: 'L4のセキュリティ審査' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/api/agents/${id}/reviews/trial/decision`,
+      headers: authHeaders(user),
+      payload: { decision: 'approved', comment: '7日間の試験運用を評価' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: `/api/agents/${id}/reviews/business/decision`,
+      headers: authHeaders(approver),
+      payload: { decision: 'approved', comment: 'L4の業務承認' },
+    });
+
+    const firstFinal = await app.inject({
+      method: 'POST',
+      url: `/api/agents/${id}/reviews/final/decision`,
+      headers: authHeaders(admin),
+      payload: { decision: 'approved', comment: '1人目の最終承認' },
+    });
+    expect(firstFinal.statusCode).toBe(200);
+    expect(firstFinal.json().result.agentStatus).toBe('in_review');
+    expect(firstFinal.json().result.published).toBe(false);
+
+    const sameRole = await app.inject({
+      method: 'POST',
+      url: `/api/agents/${id}/reviews/final/decision`,
+      headers: authHeaders(admin),
+      payload: { decision: 'approved', comment: '同一ロールで2回目' },
+    });
+    expect(sameRole.statusCode).toBe(409);
+
+    const secondFinal = await app.inject({
+      method: 'POST',
+      url: `/api/agents/${id}/reviews/final/decision`,
+      headers: authHeaders(security),
+      payload: { decision: 'approved', comment: '2人目の最終承認' },
+    });
+    expect(secondFinal.statusCode).toBe(200);
+    expect(secondFinal.json().result.agentStatus).toBe('published');
+  });
+
   it('差し戻しには理由が必要', async () => {
     const developer = await login(app, 'developer');
     const security = await login(app, 'security');
