@@ -66,3 +66,12 @@ cd apps/web && npx wrangler pages deploy dist --project-name=agenthub-mvp --bran
 - Tunnel の credentials JSON は `~/.cloudflared` に置き、リポジトリへ含めない。
 - Preview の公開範囲を変更する場合（Cloudflare Access の追加等）は別途承認を得る。
 - 本番正式環境への配備、既存DNS/Accessポリシーの変更は行わない。
+
+
+## OpenDesign（設計ツール）
+
+- 起動: `cd /home/kensan/Projects/open-design && PATH=~/.nvm/versions/node/v24.15.0/bin:$PATH node tools/dev/bin/tools-dev.mjs start daemon web --web-port 5173`
+- 停止: `... tools-dev.mjs stop`
+- ローカルURL: `http://127.0.0.1:5173`（daemon は 40751）
+- 公開Tunnel `ai-design.mirai-dx-platform.com` は、APIが無認証で公開されることを確認したため**停止**した（`530`）。外部公開する場合は Cloudflare Access を先に設定する。
+- 本MVPの設計は添付のオフラインサンプルV1.2を基準に確定済み（`docs/ui-conformance.md`）。OpenDesignで設計変更する場合は再承認を得る。
