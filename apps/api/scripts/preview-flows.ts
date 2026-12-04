@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- 動的なJSONレスポンスを検証するE2Eクライアント */
 /**
  * Cloudflare Tunnel 経由の Preview API に対して、主要3フローを HTTP で通す E2E 検証。
  * 画面ではなく API の実経路（Cloudflare → API → PostgreSQL）を確認する。
