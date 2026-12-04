@@ -70,3 +70,8 @@ PASS db: lease key hashed, not plaintext
 PASS db: audit events for agent
 ".
 ```
+
+## 再実行（セキュリティ強化後）
+
+- 2026-12-04 13:47 JST / 19/19 PASS / agentCode=AGT-2026-0006
+- 応答ヘッダー: `cache-control: no-store`、`referrer-policy: no-referrer`、`x-content-type-options: nosniff`、`x-frame-options: DENY` を確認
