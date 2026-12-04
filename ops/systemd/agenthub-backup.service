@@ -1,0 +1,17 @@
+# Agent Hub 本番DBのバックアップ（1回分）。agenthub-backup.timer から毎日起動する。
+# 置き場所: ~/.config/systemd/user/（手順は docs/deployment.md の「本番のバックアップ」）
+# 本番API・Tunnel の自動起動ではない（それらは手動起動のまま）。
+[Unit]
+Description=Agent Hub production DB backup
+
+[Service]
+Type=oneshot
+Environment=AGENTHUB_BACKUP_DB=agenthub_prod
+# 本番DBのクラスタ（版16）。この PC には版16〜19のクライアントがあり、指定しないと新しい版で取得され、
+# 版16の pg_restore で戻せなくなる。クラスタを上げたときはここも変える。
+Environment=PGCLUSTER=16/main
+# マージ済み commit に固定した本番チェックアウトのスクリプトを使う。
+ExecStart=/usr/bin/env bash %h/Projects/Business-Project/AgentHub-prod/scripts/ops/backup-db.sh
+UMask=0077
+NoNewPrivileges=yes
+Nice=10

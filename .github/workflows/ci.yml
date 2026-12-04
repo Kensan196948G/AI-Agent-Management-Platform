@@ -50,6 +50,33 @@ jobs:
           pnpm db:migrate
           pnpm db:seed
           pnpm db:verify
+      - name: DBバックアップ → 別DBへ復元 → DB検証
+        run: |
+          shellcheck scripts/ops/backup-db.sh
+          # DB サーバ（postgres:16）と同じ版のクライアントを使う（本番も版16に固定している）
+          ls /usr/lib/postgresql/
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            # ランナーの既定の取得先には版16のクライアントがないため、PostgreSQL 公式の apt リポジトリを加える
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y -qq --no-install-recommends postgresql-client-16
+          fi
+          # 版が食い違うとバックアップを止めることを確かめる（新しい版のクライアントで実行）
+          newest=$(ls /usr/lib/postgresql/ | sort -n | tail -1)
+          if [ "$newest" != 16 ]; then
+            if PATH="/usr/lib/postgresql/$newest/bin:$PATH" AGENTHUB_BACKUP_DB=agenthub_ci AGENTHUB_BACKUP_DIR="$RUNNER_TEMP/x" \
+                bash scripts/ops/backup-db.sh; then echo "version mismatch was not detected"; exit 1; fi
+          fi
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          export AGENTHUB_BACKUP_DB=agenthub_ci AGENTHUB_BACKUP_DIR="$RUNNER_TEMP/backups"
+          # 保持の確認用に、期限切れの古いファイルを9個置く（新しい順に7個は残る）
+          mkdir -p "$AGENTHUB_BACKUP_DIR"
+          for i in $(seq 1 9); do touch -d "-$((20 + i)) days" "$AGENTHUB_BACKUP_DIR/agenthub_ci-old$i.dump"; done
+          bash scripts/ops/backup-db.sh
+          test "$(find "$AGENTHUB_BACKUP_DIR" -name 'agenthub_ci-*.dump' | wc -l)" -eq 7
+          dump=$(find "$AGENTHUB_BACKUP_DIR" -name 'agenthub_ci-2*.dump')
+          createdb agenthub_restore
+          pg_restore --no-owner -d agenthub_restore "$dump"
+          DATABASE_URL=postgres://ci@127.0.0.1:5432/agenthub_restore pnpm db:verify
       - name: 主WebUI × DBブリッジ E2E
         run: |
           pnpm --filter @agenthub/web exec playwright install --with-deps chromium
