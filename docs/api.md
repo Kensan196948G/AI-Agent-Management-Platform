@@ -36,9 +36,9 @@ Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web 
 | PUT | `/api/agents/:id` | 作成した developer | 下書き/差し戻しの更新 |
 | POST | `/api/agents/:id/submit` | 作成した developer | 自動チェック・テスト・承認ルート確定。不合格は400＋details |
 | POST | `/api/agents/:id/reviews/:stepKey/decision` | 段階の担当ロール | `{decision:"approved"\|"rejected", comment}`。差し戻しは理由必須。2名承認では同一ロール不可 |
-| POST | `/api/agents/:id/suspend` | admin, security（全体はadminのみ） | `{scope:"agent"\|"version"\|"all", reason}` |
+| POST | `/api/agents/:id/suspend` | admin, security（全体はadminのみ） | `{scope:"agent"\|"version"\|"all", reason}`。`agent`/`version` は公開中・停止中以外だと409 |
 | POST | `/api/agents/:id/resume` | admin | `{reason}` |
-| POST | `/api/agents/:id/retire` | admin | `{reason}` |
+| POST | `/api/agents/:id/retire` | admin | `{reason}`。有効な貸出鍵は失効する |
 
 エージェント作成/更新のボディ:
 
@@ -115,6 +115,21 @@ Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web 
 | GET | `/api/audit-logs?page=&pageSize=&targetType=&targetId=` | admin, security, auditor | 監査ログ |
 | GET | `/api/audit-logs/verify` | admin, security, auditor | ハッシュ鎖の検証 |
 | GET | `/api/audit-logs/export` | admin, security, auditor | CSV（UTF-8 BOM） |
+
+## サンプルUI向けまとめ取得
+
+| メソッド | パス | 権限 | 説明 |
+| --- | --- | --- | --- |
+| GET | `/api/sample/bootstrap` | 認証済 | 主WebUI（db-bridge.js）用の一括取得 |
+
+参照範囲は個別APIと同じです。
+
+- エージェント: 詳細APIの閲覧条件と同じ（他人の下書き等は返さない）
+- 利用申請・貸出: admin / approver / auditor / security は全件、それ以外は自分の分。貸出は有効なものだけ
+- 監査ログ: admin / auditor / security は直近100件、それ以外はダッシュボードと同じ直近12件
+- 停止中の状態表記はサンプル画面に合わせて「停止中」
+
+形式の不正なID・日付は400（`VALIDATION_ERROR`）を返します。
 
 ## セキュリティ上の扱い
 

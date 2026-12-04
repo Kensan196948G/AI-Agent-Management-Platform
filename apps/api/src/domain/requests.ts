@@ -57,6 +57,11 @@ export async function createUsageRequest(
   });
 }
 
+/** 全利用者の申請・貸出を参照できるロール。それ以外は自分の分だけ。 */
+export function seesAllRequests(role: SessionUser['role']): boolean {
+  return ['admin', 'approver', 'auditor', 'security'].includes(role);
+}
+
 const REQUEST_SELECT = `
   select r.*, a.name as agent_name, a.agent_id as agent_code, a.risk_level,
          l.id as lease_id, l.lease_no, l.key_prefix, l.issued_at, l.expires_at, l.status as lease_status
@@ -74,7 +79,7 @@ export async function listUsageRequests(pool: DbPool, user: SessionUser, status?
     conditions.push(`r.status = $${params.length}`);
   }
   // 申請者本人・承認者・管理者・監査は全件、それ以外は自分の申請のみ。
-  if (!['admin', 'approver', 'auditor', 'security'].includes(user.role)) {
+  if (!seesAllRequests(user.role)) {
     params.push(user.id);
     conditions.push(`r.requester_id = $${params.length}`);
   }
@@ -131,7 +136,9 @@ export async function decideUsageRequest(
     const result = await client.query(
       `select r.*, a.name as agent_name, a.risk_level, a.status as agent_status
          from usage_requests r join agents a on a.id = r.agent_id
-        where r.id = $1 for update of r`,
+        where r.id = $1
+          for update of r
+          for share of a`, // エージェント行もロックし、緊急停止と鍵の発行を直列化する
       [requestId],
     );
     const request = result.rows[0];
@@ -237,7 +244,7 @@ export async function revokeLease(pool: DbPool, user: SessionUser, leaseId: stri
 export async function listLeases(pool: DbPool, user: SessionUser): Promise<LeaseView[]> {
   const params: unknown[] = [];
   let where = '';
-  if (!['admin', 'approver', 'auditor', 'security'].includes(user.role)) {
+  if (!seesAllRequests(user.role)) {
     params.push(user.id);
     where = `where r.requester_id = $1`;
   }

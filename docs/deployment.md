@@ -67,6 +67,14 @@ cloudflared --config /home/kensan/.cloudflared/agenthub-mvp-config.yml tunnel ru
 cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --branch=preview --commit-dirty=true
 ```
 
+## 更新の反映（Preview）
+
+マージだけでは配備されません。Previewは作業用ではない本体チェックアウトから起動しています。
+
+1. 本体チェックアウトの `main` を `git pull --ff-only` で更新し、`pnpm install --frozen-lockfile`。
+2. APIを再起動（`tsx` はwatchなし）。`db-bridge.js` は要求ごとに読み直すため再起動不要。
+3. 戻すときは直前のcommitをチェックアウトしてAPIを再起動。今回の変更にMigrationはない。
+
 ## 注意・制約
 
 - `wrangler.toml` はリポジトリに置かない（ローカルポリシーでデプロイ定義の書込が禁止されているため）。Pages Functions は `apps/web/functions` に置き、環境変数はコード内の既定値（`API_ORIGIN`）で上書きする。

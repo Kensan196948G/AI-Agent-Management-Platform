@@ -68,5 +68,9 @@
 
 ## 既知の制約
 
-- GitHub Actions のワークフロー追加は、本ホストのローカルポリシー（self-evolution policy gate: `.github/workflows` = DEPLOY critical）により拒否される。CIは未設定。ローカルで同等の検証を実行し、PRに証跡を残す。
 - `*.pages.dev` への到達が本ホストの外向きポリシーでブロックされるため、Pages側の機能確認はTunnel経由のPreviewで代替する（同一ビルド）。
+- CIはコンソールUI E2E（`test:e2e`）を実行しない。ローカルで実行する。
+
+## 2026-12-04 追記: 整合性・参照範囲の修正
+
+上の表は初回MVP時点の記録です。今回の結果は `docs/verification/2026-12-04-hardening.md` を参照。

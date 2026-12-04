@@ -8,8 +8,12 @@ import { Role } from '@agenthub/shared';
 
 const AUDIT_ROLES: Role[] = ['admin', 'auditor', 'security'];
 
+export function canReadAudit(role: Role): boolean {
+  return AUDIT_ROLES.includes(role);
+}
+
 function assertAuditRole(role: Role): void {
-  if (!AUDIT_ROLES.includes(role)) throw forbidden('監査ログを閲覧できるのは基盤管理者・監査担当・セキュリティ担当です');
+  if (!canReadAudit(role)) throw forbidden('監査ログを閲覧できるのは基盤管理者・監査担当・セキュリティ担当です');
 }
 
 function csvCell(value: unknown): string {

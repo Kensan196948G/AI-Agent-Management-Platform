@@ -2,6 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { STEP_LABEL } from '@agenthub/shared';
 import type { AppDeps } from '../app';
 import { requireUser } from '../auth';
+import { accessAllowed } from '../domain/agents';
+import { expireLeases, seesAllRequests } from '../domain/requests';
+import { canReadAudit } from './audit';
 
 const TEMPLATE_META: Record<string, { en: string; cat: string; ic: string; c: string }> = {
   qa: { en: 'Document QA', cat: '業務', ic: 'doc', c: '#0d9488' },
@@ -13,11 +16,12 @@ const TEMPLATE_META: Record<string, { en: string; cat: string; ic: string; c: st
 
 const AGENT_STATUS: Record<string, string> = {
   published: '稼働中',
-  suspended: '休止',
+  suspended: '停止中',
   in_review: '審査中',
   rejected: '差し戻し',
-  draft: '下書き',
-  retired: '廃止',
+  // サンプルのカタログは「返却済」を除外する。下書き・廃止を申請対象に見せないための対応。
+  draft: '返却済',
+  retired: '返却済',
 };
 
 const REQUEST_STATUS: Record<string, string> = {
@@ -26,14 +30,6 @@ const REQUEST_STATUS: Record<string, string> = {
   rejected: '差し戻し',
   returned: '返却済',
   cancelled: '取消',
-};
-
-const STEP_ROLE_KEY: Record<string, string> = {
-  security: 'sec',
-  trial: 'user',
-  business: 'approver',
-  final: 'admin',
-  publish: 'system',
 };
 
 const ACTION_LABEL: Record<string, string> = {
@@ -57,6 +53,35 @@ const ACTION_LABEL: Record<string, string> = {
   'auth.logout': 'ログアウト',
   'auth.login_failed': 'ログイン失敗',
 };
+
+const SAMPLE_ROLE: Record<string, string> = {
+  admin: 'admin',
+  developer: 'dev',
+  approver: 'approver',
+  security: 'sec',
+  auditor: 'audit',
+  user: 'user',
+};
+
+/** サンプルの段階ごとのチェックリスト件数（試験運用だけ3項目）。 */
+const CHECKLIST_SIZE: Record<string, number> = { pilot: 3 };
+
+/**
+ * サンプル画面（改変できない原本）は文字列をそのまま innerHTML に入れる。
+ * DB由来の文字列はタグや属性を作れない全角文字に置き換えて返す。
+ */
+export function neutralizeMarkup<T>(value: T): T {
+  if (typeof value === 'string') {
+    return value.replace(/</g, '＜').replace(/>/g, '＞').replace(/"/g, '”').replace(/'/g, '’') as T;
+  }
+  if (Array.isArray(value)) return value.map((item) => neutralizeMarkup(item)) as T;
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [neutralizeMarkup(key), neutralizeMarkup(item)]),
+    ) as T;
+  }
+  return value;
+}
 
 function epoch(value: Date | string | null | undefined): number | null {
   if (!value) return null;
@@ -90,7 +115,12 @@ const SCOPE_LABEL: Record<string, string> = {
 
 export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps): Promise<void> {
   app.get('/api/sample/bootstrap', async (request) => {
-    requireUser(request);
+    const user = requireUser(request);
+    // 一覧APIと同じ参照範囲にする（このまとめ取得を認可の抜け道にしない）。
+    const ownOnly = seesAllRequests(user.role) ? [] : [user.id];
+    // 監査担当以外は、ダッシュボードの「最近の動き」と同じ直近12件まで。
+    const auditLimit = canReadAudit(user.role) ? 100 : 12;
+    await expireLeases(deps.pool);
 
     const [agentRows, toolRows, modelRows, usageRows, leaseRows, auditRows, reviewRows] = await Promise.all([
       deps.pool.query(
@@ -106,16 +136,23 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       deps.pool.query(
         `select r.*, a.name as agent_name, a.agent_id as agent_code, a.version as agent_version, a.risk_level
            from usage_requests r join agents a on a.id = r.agent_id
+          ${ownOnly.length ? 'where r.requester_id = $1' : ''}
           order by r.created_at desc limit 100`,
+        ownOnly,
       ),
       deps.pool.query(
-        `select l.*, a.name as agent_name, a.agent_id as agent_code
-           from leases l join agents a on a.id = l.agent_id
+        `select l.*, r.requester_id, a.name as agent_name, a.agent_id as agent_code
+           from leases l
+           join agents a on a.id = l.agent_id
+           left join usage_requests r on r.id = l.request_id
+          where l.status = 'active' ${ownOnly.length ? 'and r.requester_id = $1' : ''}
           order by l.issued_at desc limit 100`,
+        ownOnly,
       ),
       deps.pool.query(
         `select seq, at, actor_name, actor_role, action, target_type, target_id, detail, prev_hash, hash
-           from audit_logs order by seq desc limit 100`,
+           from audit_logs order by seq desc limit $1`,
+        [auditLimit],
       ),
       deps.pool.query(
         `select rs.*, rd.actor_name, rd.actor_role, rd.decision, rd.comment as decision_comment, rd.created_at as decision_at
@@ -129,7 +166,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
 
     const toolNameByKey = new Map<string, string>(toolRows.rows.map((row) => [row.key, row.name]));
     const modelNameByKey = new Map<string, string>(modelRows.rows.map((row) => [row.key, row.name]));
-    const agents = agentRows.rows.map((row) => {
+    const agents = agentRows.rows.filter((row) => accessAllowed(row, user)).map((row) => {
       const meta = TEMPLATE_META[row.template_key] ?? TEMPLATE_META.blank;
       return {
         id: displayId(row),
@@ -242,7 +279,8 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
               decision_at: string;
             };
             return {
-              role: STEP_ROLE_KEY[stepKey] === 'sec' ? 'sec' : STEP_ROLE_KEY[stepKey] ?? 'admin',
+              // 2名承認の画面判定のため、段階ではなく実際に判断した人のロールを返す。
+              role: SAMPLE_ROLE[value.actor_role] ?? 'admin',
               at: epoch(value.decision_at) ?? Date.now(),
               cm: value.decision_comment ?? '',
               rej: value.decision === 'rejected',
@@ -263,7 +301,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
           by: decisions,
           at: epoch(first.started_at),
           done: epoch(first.decided_at),
-          checks: first.status === 'approved' ? [true, true, true, true] : [false, false, false, false],
+          checks: new Array(CHECKLIST_SIZE[stageKey] ?? 4).fill(first.status === 'approved'),
           comment: first.comment ?? '',
           need: first.required_approvals,
           roles: first.required_approvals > 1 ? ['admin', 'sec'] : undefined,
@@ -277,7 +315,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
         agent: agent.id,
         title: `${agent.name} ${agent.ver}`,
         by: agent.owner,
-        byRole: 'developer',
+        byRole: 'dev',
         lv: agent.lv,
         at: agent.created,
         status: rejected ? '差し戻し' : '審査中',
@@ -334,6 +372,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       status: row.status,
       _dbId: row.id,
       _agentId: row.agent_id,
+      _mine: row.requester_id === user.id,
     }));
 
     const audit = auditRows.rows.map((row) => ({
@@ -373,7 +412,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
         read: false,
       });
     }
-    for (const agent of agents.filter((row) => row.status === '休止')) {
+    for (const agent of agents.filter((row) => row.status === '停止中')) {
       notifs.push({
         id: `kill-${agent._dbId}`,
         sev: 'critical',
@@ -385,7 +424,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       });
     }
 
-    return {
+    return neutralizeMarkup({
       source: 'db',
       generatedAt: new Date().toISOString(),
       agents,
@@ -394,6 +433,6 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       audit,
       notifs: notifs.slice(0, 30),
       toolNameByKey: Object.fromEntries(toolNameByKey),
-    };
+    });
   });
 }

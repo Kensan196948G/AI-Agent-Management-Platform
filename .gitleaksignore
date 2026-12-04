@@ -1,0 +1,5 @@
+# 確認済みの誤検知（変数名と文書の架空例。実際の秘密ではない）
+817edab1ac2f3d71d420cc3da47f8b8dbee74caf:apps/api/scripts/preview-flows.ts:generic-api-key:157
+817edab1ac2f3d71d420cc3da47f8b8dbee74caf:docs/api.md:generic-api-key:105
+e4cab6947da16549507f9ac9b1d332cbdcf27701:apps/api/scripts/preview-flows.ts:generic-api-key:156
+e2225e0d684ca60c0491583f7a14dc174d1dbea5:docs/api.md:generic-api-key:105

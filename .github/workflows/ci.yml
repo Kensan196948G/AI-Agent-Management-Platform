@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # CI内の使い捨てDB。ランナー外からは到達できない。
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_USER: ci
+          POSTGRES_DB: agenthub_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgres://ci@127.0.0.1:5432/agenthub_test
+      DATABASE_URL: postgres://ci@127.0.0.1:5432/agenthub_ci
+      PGHOST: 127.0.0.1
+      PGUSER: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - name: Migration / Seed / DB検証（空DB）
+        run: |
+          createdb agenthub_ci
+          pnpm db:migrate
+          pnpm db:seed
+          pnpm db:verify
+      - name: 主WebUI × DBブリッジ E2E
+        run: |
+          pnpm --filter @agenthub/web exec playwright install --with-deps chromium
+          PORT=19760 LOGIN_RATE_LIMIT_MAX=1000 LOG_LEVEL=warn \
+            CORS_ORIGINS=http://127.0.0.1:19762 pnpm --filter @agenthub/api start &
+          API_PORT=19760 SAMPLE_PORT=19762 node scripts/sample-preview.mjs &
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:19762/api/health && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:19762/api/health
+          pnpm --filter @agenthub/web test:e2e:sample
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 依存の脆弱性（high以上で失敗。開発依存を含む）
+        run: pnpm audit --audit-level=high
+      - name: 秘密情報スキャン（全履歴）
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.24.3 \
+            git /repo --redact --no-banner
