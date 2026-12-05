@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="Agent Hub — AIエージェントの作る・配る・縛る・見張る・止めるを1か所で">
+  <title>Agent Hub</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1324"/>
+      <stop offset="1" stop-color="#14254a"/>
+    </linearGradient>
+    <radialGradient id="core" cx="50%" cy="40%" r="70%">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#60a5fa" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#60a5fa" stop-opacity="0"/>
+    </radialGradient>
+    <style>
+      .t { font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", "Segoe UI", sans-serif; }
+      .spin { transform-origin: 230px 170px; animation: spin 24s linear infinite; }
+      .spin-rev { transform-origin: 230px 170px; animation: spin 36s linear infinite reverse; }
+      .pulse { transform-origin: 230px 170px; animation: pulse 2.4s ease-in-out infinite; }
+      .ripple { transform-origin: 230px 170px; animation: ripple 3s ease-out infinite; }
+      .ripple.d2 { animation-delay: 1.5s; }
+      .fade { opacity: 0; animation: fadein 1s ease-out forwards; }
+      .f1 { animation-delay: .2s; } .f2 { animation-delay: .5s; } .f3 { animation-delay: .8s; }
+      .chip { opacity: 0; animation: chip .6s ease-out forwards; }
+      .c1 { animation-delay: 1.0s; } .c2 { animation-delay: 1.2s; } .c3 { animation-delay: 1.4s; } .c4 { animation-delay: 1.6s; } .c5 { animation-delay: 1.8s; }
+      .blink { animation: blink 1.6s ease-in-out infinite; }
+      .star { animation: twinkle 4s ease-in-out infinite; }
+      .s2 { animation-delay: 1.3s; } .s3 { animation-delay: 2.6s; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+      @keyframes ripple { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(1.9); opacity: 0; } }
+      @keyframes fadein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+      @keyframes chip { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+      @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+      @keyframes twinkle { 0%,100% { opacity: .15; } 50% { opacity: .8; } }
+    </style>
+  </defs>
+
+  <rect width="1200" height="340" rx="22" fill="url(#bg)"/>
+  <!-- 背景の星 -->
+  <g fill="#93c5fd">
+    <circle class="star" cx="520" cy="40" r="1.6"/><circle class="star s2" cx="1120" cy="60" r="1.4"/>
+    <circle class="star s3" cx="980" cy="300" r="1.6"/><circle class="star s2" cx="660" cy="310" r="1.2"/>
+    <circle class="star" cx="1160" cy="200" r="1.2"/><circle class="star s3" cx="420" cy="300" r="1.4"/>
+  </g>
+
+  <!-- ロゴ（ハブ） -->
+  <circle cx="230" cy="170" r="120" fill="url(#glow)"/>
+  <circle class="ripple" cx="230" cy="170" r="70" fill="none" stroke="#60a5fa" stroke-width="2"/>
+  <circle class="ripple d2" cx="230" cy="170" r="70" fill="none" stroke="#60a5fa" stroke-width="2"/>
+  <g class="spin">
+    <circle cx="230" cy="170" r="110" fill="none" stroke="#93c5fd" stroke-opacity=".45" stroke-width="2" stroke-dasharray="6 9"/>
+    <circle cx="230" cy="60" r="11" fill="#5eead4"/>
+    <circle cx="340" cy="170" r="11" fill="#fcd34d"/>
+    <circle cx="230" cy="280" r="11" fill="#c4b5fd"/>
+    <circle cx="120" cy="170" r="11" fill="#93c5fd"/>
+  </g>
+  <g class="spin-rev">
+    <circle cx="230" cy="170" r="84" fill="none" stroke="#5eead4" stroke-opacity=".3" stroke-width="1.5" stroke-dasharray="2 7"/>
+    <circle cx="289" cy="111" r="6" fill="#f9a8d4"/>
+    <circle cx="171" cy="229" r="6" fill="#86efac"/>
+  </g>
+  <g class="pulse">
+    <circle cx="230" cy="170" r="58" fill="url(#core)"/>
+    <g transform="translate(194 134) scale(3)" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round">
+      <circle cx="12" cy="12" r="3"/>
+      <circle cx="4" cy="5" r="2"/><circle cx="20" cy="5" r="2"/>
+      <circle cx="4" cy="19" r="2"/><circle cx="20" cy="19" r="2"/>
+      <path d="M5.6 6.4l4.1 3.8M18.4 6.4l-4.1 3.8M5.6 17.6l4.1-3.8M18.4 17.6l-4.1-3.8"/>
+    </g>
+  </g>
+
+  <!-- 見出し -->
+  <g class="t">
+    <text class="fade f1" x="420" y="112" fill="#ffffff" font-size="58" font-weight="800" letter-spacing="1">Agent Hub</text>
+    <text class="fade f2" x="424" y="152" fill="#bfdbfe" font-size="22" font-weight="600">AIエージェント統合管理基盤 — AI Agent Management Platform</text>
+    <text class="fade f3" x="424" y="186" fill="#94a3b8" font-size="17">全社のAIエージェントを1つの台帳で。責任者・権限・審査・貸出・停止の証跡を1か所に。</text>
+
+    <!-- 5つの動詞 -->
+    <g font-size="17" font-weight="700">
+      <g class="chip c1"><rect x="424" y="218" width="120" height="42" rx="21" fill="#0f766e"/><text x="484" y="245" fill="#ccfbf1" text-anchor="middle">🛠 作る</text></g>
+      <g class="chip c2"><rect x="556" y="218" width="120" height="42" rx="21" fill="#1d4ed8"/><text x="616" y="245" fill="#dbeafe" text-anchor="middle">📦 配る</text></g>
+      <g class="chip c3"><rect x="688" y="218" width="120" height="42" rx="21" fill="#6d28d9"/><text x="748" y="245" fill="#ede9fe" text-anchor="middle">🔐 縛る</text></g>
+      <g class="chip c4"><rect x="820" y="218" width="120" height="42" rx="21" fill="#b45309"/><text x="880" y="245" fill="#fef3c7" text-anchor="middle">👁 見張る</text></g>
+      <g class="chip c5"><rect x="952" y="218" width="120" height="42" rx="21" fill="#b91c1c"/><text x="1012" y="245" fill="#fee2e2" text-anchor="middle">⛔ 止める</text></g>
+    </g>
+
+    <!-- 稼働表示 -->
+    <g class="fade f3" font-size="14">
+      <circle class="blink" cx="432" cy="295" r="6" fill="#22c55e"/>
+      <text x="446" y="300" fill="#86efac" font-weight="700">本番稼働中（先行利用）</text>
+      <text x="600" y="300" fill="#94a3b8">agenthub.mirai-dx-platform.com ・ 2026-12-05 リリース</text>
+    </g>
+  </g>
+</svg>

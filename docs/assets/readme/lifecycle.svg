@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="エージェントのライフサイクル: 作成、自動チェック、段階審査、公開と貸出、監査、緊急停止">
+  <title>エージェントのライフサイクル</title>
+  <defs>
+    <style>
+      .t { font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", "Segoe UI", sans-serif; }
+      .node { animation: lit 12s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+      .n1 { animation-delay: 0s; } .n2 { animation-delay: 2s; } .n3 { animation-delay: 4s; }
+      .n4 { animation-delay: 6s; } .n5 { animation-delay: 8s; } .n6 { animation-delay: 10s; }
+      @keyframes lit {
+        0%, 20%, 100% { transform: scale(1); filter: none; }
+        6%, 14% { transform: scale(1.08); filter: drop-shadow(0 0 10px rgba(96,165,250,.9)); }
+      }
+      .flow { stroke-dasharray: 10 8; animation: dash 1.2s linear infinite; }
+      @keyframes dash { to { stroke-dashoffset: -18; } }
+    </style>
+  </defs>
+  <rect width="1200" height="300" rx="20" fill="#0b1324"/>
+  <text class="t" x="40" y="44" fill="#e2e8f0" font-size="20" font-weight="800">🔄 エージェントのライフサイクル</text>
+  <text class="t" x="40" y="70" fill="#94a3b8" font-size="14">作成から停止まで、すべての状態と判断が監査ログ（SHA-256 ハッシュ鎖）に残ります</text>
+
+  <!-- 流れの線 -->
+  <path id="track" d="M110 170 H1090" fill="none" stroke="#1e3a8a" stroke-width="6" stroke-linecap="round"/>
+  <path class="flow" d="M110 170 H1090" fill="none" stroke="#60a5fa" stroke-width="3" stroke-linecap="round"/>
+  <!-- 流れるトークン -->
+  <circle r="9" fill="#fcd34d">
+    <animateMotion dur="12s" repeatCount="indefinite" path="M110 170 H1090"/>
+  </circle>
+
+  <g class="t" text-anchor="middle">
+    <g class="node n1">
+      <circle cx="110" cy="170" r="42" fill="#0f766e" stroke="#5eead4" stroke-width="3"/>
+      <text x="110" y="182" font-size="34">🛠</text>
+      <text x="110" y="240" fill="#ccfbf1" font-size="16" font-weight="700">作成（工房）</text>
+      <text x="110" y="262" fill="#94a3b8" font-size="12.5">7ステップで設計</text>
+    </g>
+    <g class="node n2">
+      <circle cx="306" cy="170" r="42" fill="#155e75" stroke="#67e8f9" stroke-width="3"/>
+      <text x="306" y="182" font-size="34">🧪</text>
+      <text x="306" y="240" fill="#cffafe" font-size="16" font-weight="700">自動チェック</text>
+      <text x="306" y="262" fill="#94a3b8" font-size="12.5">7項目＋テスト6種</text>
+    </g>
+    <g class="node n3">
+      <circle cx="502" cy="170" r="42" fill="#1d4ed8" stroke="#93c5fd" stroke-width="3"/>
+      <text x="502" y="182" font-size="34">✅</text>
+      <text x="502" y="240" fill="#dbeafe" font-size="16" font-weight="700">段階審査</text>
+      <text x="502" y="262" fill="#94a3b8" font-size="12.5">リスク L0〜L4 で経路が変わる</text>
+    </g>
+    <g class="node n4">
+      <circle cx="698" cy="170" r="42" fill="#6d28d9" stroke="#c4b5fd" stroke-width="3"/>
+      <text x="698" y="182" font-size="34">📦</text>
+      <text x="698" y="240" fill="#ede9fe" font-size="16" font-weight="700">公開・貸出</text>
+      <text x="698" y="262" fill="#94a3b8" font-size="12.5">申請→承認→短期鍵</text>
+    </g>
+    <g class="node n5">
+      <circle cx="894" cy="170" r="42" fill="#b45309" stroke="#fcd34d" stroke-width="3"/>
+      <text x="894" y="182" font-size="34">👁</text>
+      <text x="894" y="240" fill="#fef3c7" font-size="16" font-weight="700">見張る</text>
+      <text x="894" y="262" fill="#94a3b8" font-size="12.5">監査ログ・改ざん検知</text>
+    </g>
+    <g class="node n6">
+      <circle cx="1090" cy="170" r="42" fill="#b91c1c" stroke="#fca5a5" stroke-width="3"/>
+      <text x="1090" y="182" font-size="34">⛔</text>
+      <text x="1090" y="240" fill="#fee2e2" font-size="16" font-weight="700">緊急停止</text>
+      <text x="1090" y="262" fill="#94a3b8" font-size="12.5">1体／同一版／全体・鍵失効</text>
+    </g>
+  </g>
+</svg>
