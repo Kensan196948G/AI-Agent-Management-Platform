@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" role="img" aria-label="本番構成: 利用者のブラウザから Cloudflare Access、Worker、Workers VPC と Tunnel を経て PC 上の API と PostgreSQL へ。毎日のバックアップは暗号化して R2 へ複製。5分ごとの稼働確認">
+  <title>本番構成（データの流れ）</title>
+  <defs>
+    <style>
+      .t { font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", "Segoe UI", sans-serif; }
+      .box { rx: 14; }
+      .wire { fill: none; stroke: #334155; stroke-width: 4; }
+      .live { fill: none; stroke: #60a5fa; stroke-width: 2.5; stroke-dasharray: 8 10; animation: dash 1s linear infinite; }
+      .live.green { stroke: #34d399; animation-duration: 2.4s; }
+      .live.amber { stroke: #fbbf24; animation-duration: 1.6s; }
+      @keyframes dash { to { stroke-dashoffset: -18; } }
+      .beat { animation: beat 1.6s ease-in-out infinite; }
+      @keyframes beat { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
+      .spin { transform-box: fill-box; transform-origin: center; animation: spin 6s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+  </defs>
+  <rect width="1200" height="520" rx="20" fill="#0b1324"/>
+  <text class="t" x="40" y="44" fill="#e2e8f0" font-size="20" font-weight="800">🏗 本番構成とデータの流れ</text>
+  <text class="t" x="40" y="70" fill="#94a3b8" font-size="14">画面は Cloudflare から配信、業務データとAPIは社内PCの中。PCのポートはインターネットに開けていません</text>
+
+  <!-- 区画 -->
+  <rect x="24" y="92" width="250" height="250" rx="16" fill="#0f172a" stroke="#1e293b"/>
+  <text class="t" x="44" y="118" fill="#64748b" font-size="13" font-weight="700">利用者</text>
+  <rect x="300" y="92" width="420" height="250" rx="16" fill="#0f172a" stroke="#f59e0b" stroke-opacity=".5" stroke-dasharray="6 6"/>
+  <text class="t" x="320" y="118" fill="#fbbf24" font-size="13" font-weight="700">☁ Cloudflare（エッジ）</text>
+  <rect x="746" y="92" width="430" height="400" rx="16" fill="#0f172a" stroke="#22c55e" stroke-opacity=".5" stroke-dasharray="6 6"/>
+  <text class="t" x="766" y="118" fill="#4ade80" font-size="13" font-weight="700">🖥 社内PC（Ubuntu・systemd で自動起動）</text>
+
+  <!-- 配線 -->
+  <path class="wire" d="M224 206 H340"/><path class="live" d="M224 206 H340"/>
+  <path class="wire" d="M500 206 H540"/><path class="live" d="M500 206 H540"/>
+  <path class="wire" d="M690 206 H800"/><path class="live" d="M690 206 H800"/>
+  <path class="wire" d="M960 206 H990 V280"/><path class="live" d="M960 206 H990 V280"/>
+  <!-- バックアップ経路 -->
+  <path class="wire" d="M1040 350 V400 H640 V430"/><path class="live amber" d="M1040 350 V400 H640 V430"/>
+
+  <!-- データの粒 -->
+  <circle r="6" fill="#fcd34d"><animateMotion dur="3s" repeatCount="indefinite" path="M224 206 H340 M340 206 H540 M540 206 H800 M800 206 H990 V280"/></circle>
+  <circle r="6" fill="#93c5fd"><animateMotion dur="3s" begin="1.5s" repeatCount="indefinite" path="M990 280 V206 H800 M800 206 H540 M540 206 H340 M340 206 H224"/></circle>
+  <circle r="5" fill="#fbbf24"><animateMotion dur="4s" repeatCount="indefinite" path="M1040 350 V400 H640 V430"/></circle>
+
+  <g class="t" text-anchor="middle">
+    <!-- 利用者 -->
+    <rect x="64" y="160" width="160" height="92" rx="14" fill="#1e293b" stroke="#475569"/>
+    <text x="144" y="198" font-size="30">🧑‍💼</text>
+    <text x="144" y="226" fill="#e2e8f0" font-size="14" font-weight="700">ブラウザ</text>
+    <text x="144" y="244" fill="#94a3b8" font-size="11.5">主WebUI ／ コンソール</text>
+
+    <!-- Access -->
+    <rect x="340" y="160" width="160" height="92" rx="14" fill="#422006" stroke="#f59e0b"/>
+    <text x="420" y="198" font-size="30">🔐</text>
+    <text x="420" y="226" fill="#fde68a" font-size="14" font-weight="700">Cloudflare Access</text>
+    <text x="420" y="244" fill="#fcd34d" font-size="11.5">メール認証（許可リスト）</text>
+
+    <!-- Worker -->
+    <rect x="540" y="160" width="150" height="92" rx="14" fill="#431407" stroke="#fb923c"/>
+    <text x="615" y="198" font-size="30">⚡</text>
+    <text x="615" y="226" fill="#fed7aa" font-size="14" font-weight="700">Worker</text>
+    <text x="615" y="244" fill="#fdba74" font-size="11.5">画面配信・/api 中継</text>
+    <text x="615" y="290" fill="#94a3b8" font-size="11.5">停止中は 503 で案内表示</text>
+
+    <!-- VPC/Tunnel -->
+    <rect x="800" y="176" width="160" height="60" rx="14" fill="#052e16" stroke="#22c55e"/>
+    <text x="880" y="202" fill="#bbf7d0" font-size="13.5" font-weight="700">🚇 Workers VPC</text>
+    <text x="880" y="222" fill="#86efac" font-size="11.5">＋ Tunnel（外向き接続のみ）</text>
+
+    <!-- API -->
+    <rect x="910" y="280" width="160" height="70" rx="14" fill="#14532d" stroke="#4ade80"/>
+    <text x="990" y="308" fill="#dcfce7" font-size="14" font-weight="700">🧩 Agent Hub API</text>
+    <text x="990" y="330" fill="#86efac" font-size="11.5">Fastify ・ 127.0.0.1:19850</text>
+
+    <!-- DB -->
+    <rect x="780" y="280" width="120" height="70" rx="14" fill="#172554" stroke="#60a5fa"/>
+    <text x="840" y="308" fill="#dbeafe" font-size="14" font-weight="700">🐘 PostgreSQL</text>
+    <text x="840" y="330" fill="#93c5fd" font-size="11.5">本番DB（最小権限）</text>
+    <path class="live green" d="M910 315 H900"/>
+
+    <!-- 監視 -->
+    <g transform="translate(780 370)">
+      <rect width="250" height="40" rx="12" fill="#1e293b" stroke="#475569"/>
+      <circle class="beat" cx="22" cy="20" r="7" fill="#22c55e"/>
+      <text x="138" y="26" fill="#cbd5e1" font-size="12.5">稼働確認 5分ごと・停止/復旧を記録</text>
+    </g>
+    <g transform="translate(1040 370)">
+      <rect width="120" height="40" rx="12" fill="#1e293b" stroke="#475569"/>
+      <text x="60" y="26" fill="#fde68a" font-size="12.5">🗄 毎日 03:30</text>
+    </g>
+
+    <!-- R2 -->
+    <rect x="560" y="430" width="160" height="66" rx="14" fill="#422006" stroke="#f59e0b"/>
+    <text x="640" y="456" fill="#fde68a" font-size="13.5" font-weight="700">🔒 R2（PCの外）</text>
+    <text x="640" y="478" fill="#fcd34d" font-size="11.5">age 暗号化・14日保持</text>
+    <text x="480" y="420" fill="#fbbf24" font-size="12">暗号化バックアップ</text>
+  </g>
+
+  <!-- 凡例 -->
+  <g class="t" font-size="12" fill="#94a3b8">
+    <circle cx="50" cy="380" r="6" fill="#fcd34d"/><text x="64" y="384">リクエスト</text>
+    <circle cx="50" cy="404" r="6" fill="#93c5fd"/><text x="64" y="408">レスポンス</text>
+    <circle cx="50" cy="428" r="5" fill="#fbbf24"/><text x="64" y="432">バックアップ</text>
+    <text x="40" y="470" fill="#64748b">※ Cloudflare から PC への経路は Tunnel の外向き接続。</text>
+    <text x="40" y="490" fill="#64748b">　 PostgreSQL はインターネットに公開しない。</text>
+  </g>
+</svg>
