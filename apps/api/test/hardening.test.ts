@@ -1,39 +1,41 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   authHeaders,
   createPublishedAgent,
   createTestContext,
   login,
-  resetDatabase,
+  seedTestUsersAndMasters,
   validAgent,
   type TestContext,
 } from './helpers';
 
 let ctx: TestContext;
 
-beforeAll(async () => {
+beforeEach(async () => {
   ctx = await createTestContext();
+  await seedTestUsersAndMasters(ctx.pool);
 });
-afterAll(async () => {
+afterEach(async () => {
   await ctx.app.close();
   await ctx.pool.end();
-});
-beforeEach(async () => {
-  await resetDatabase(ctx.pool);
 });
 
 async function call(cookie: string, method: 'GET' | 'POST', url: string, payload?: Record<string, unknown>) {
   return ctx.app.inject({ method, url, headers: authHeaders(cookie), payload });
 }
 
-async function requestUse(cookie: string, agentId: string): Promise<string> {
-  const response = await call(cookie, 'POST', '/api/usage-requests', {
+function submitUsage(cookie: string, agentId: string) {
+  return call(cookie, 'POST', '/api/usage-requests', {
     agentId,
     purpose: '週次の点検に利用します',
     department: '土木本部',
     periodStart: '2030-01-01',
     periodEnd: '2030-03-31',
   });
+}
+
+async function requestUse(cookie: string, agentId: string): Promise<string> {
+  const response = await submitUsage(cookie, agentId);
   expect(response.statusCode).toBe(201);
   return (response.json() as { id: string }).id;
 }
@@ -109,6 +111,47 @@ describe('サンプルUI向けまとめ取得の参照範囲', () => {
 });
 
 describe('停止・廃止と鍵の整合', () => {
+  it.each(['suspended', 'retired'])('%s への変更が先行したら、申請・監査を追加しない', async (status) => {
+    const { id, cookieByRole } = await createPublishedAgent(ctx.app);
+    const blocker = await ctx.pool.connect();
+    let pending;
+    try {
+      await blocker.query('begin');
+      await blocker.query('update agents set status=$1 where id=$2', [status, id]);
+      pending = submitUsage(cookieByRole.admin, id);
+      // 固定時間の待機で済ませず、実際にこの接続のロック待ちになってから確定する。
+      await expect.poll(async () => {
+        const waiting = await blocker.query(
+          `select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`,
+        );
+        return waiting.rowCount;
+      }, { timeout: 3000 }).toBeGreaterThan(0);
+      await blocker.query('commit');
+    } catch (error) {
+      await blocker.query('rollback');
+      await pending;
+      throw error;
+    } finally {
+      blocker.release();
+    }
+    expect((await pending).statusCode).toBe(409);
+    expect((await ctx.pool.query('select 1 from usage_requests')).rowCount).toBe(0);
+    expect((await ctx.pool.query(`select 1 from audit_logs where action='request.created'`)).rowCount).toBe(0);
+  });
+
+  it('下書きを起点とした全体停止では、他の公開中のエージェントと鍵を変更しない', async () => {
+    const { id, cookieByRole } = await createPublishedAgent(ctx.app);
+    const admin = cookieByRole.admin;
+    expect((await approve(admin, await requestUse(admin, id))).statusCode).toBe(200);
+    const draft = await call(cookieByRole.developer, 'POST', '/api/agents', { ...validAgent, name: '停止対象外の下書き' });
+    expect(draft.statusCode).toBe(201);
+    const response = await call(admin, 'POST', `/api/agents/${draft.json().id}/suspend`, { scope: 'all', reason: '点検のため停止' });
+    expect(response.statusCode).toBe(409);
+    expect((await ctx.pool.query('select status from agents where id=$1', [id])).rows[0].status).toBe('published');
+    expect((await ctx.pool.query('select status from leases')).rows).toEqual([{ status: 'active' }]);
+    expect((await ctx.pool.query(`select 1 from audit_logs where action='agent.suspended'`)).rowCount).toBe(0);
+  });
+
   it('停止の確定前に走った承認は、停止後の状態を見て鍵を発行しない', async () => {
     const { id, cookieByRole } = await createPublishedAgent(ctx.app);
     const requestId = await requestUse(cookieByRole.admin, id);
@@ -144,6 +187,59 @@ describe('停止・廃止と鍵の整合', () => {
     const admin = await login(ctx.app, 'admin');
     const response = await call(admin, 'POST', `/api/agents/${id}/suspend`, { scope: 'agent', reason: '点検のため停止' });
     expect(response.statusCode).toBe(409);
+  });
+});
+
+describe('貸出の期限切れ', () => {
+  async function expiredLease() {
+    const { id, cookieByRole } = await createPublishedAgent(ctx.app);
+    const admin = cookieByRole.admin;
+    const user = await login(ctx.app, 'user');
+    const requestId = await requestUse(user, id);
+    const decision = await approve(admin, requestId);
+    expect(decision.statusCode).toBe(200);
+    const leaseId = (decision.json() as { lease: { id: string } }).lease.id;
+    await ctx.pool.query(`update leases set expires_at=now() - interval '1 second' where id=$1`, [leaseId]);
+    return { id, admin, user, leaseId };
+  }
+
+  it('貸出一覧を開く前から、申請者・承認履歴と期限切れ表示、有効件数が整合する', async () => {
+    const { id, admin, user } = await expiredLease();
+    const detail = await call(user, 'GET', `/api/agents/${id}`);
+    expect(detail.json().agent.usage.activeLeases).toBe(0);
+    for (const cookie of [user, admin]) {
+      const list = await call(cookie, 'GET', '/api/usage-requests');
+      expect(list.json().requests).toMatchObject([
+        { status: 'approved', isRequester: cookie === user, lease: { status: 'expired' } },
+      ]);
+    }
+    const dashboard = await call(admin, 'GET', '/api/dashboard');
+    expect(dashboard.json().dashboard.counts.activeLeases).toBe(0);
+    expect((await bootstrap(user)).lendings).toHaveLength(0);
+    const leases = await call(admin, 'GET', '/api/leases');
+    expect(leases.json().leases).toMatchObject([{ status: 'expired' }]);
+  });
+
+  it.each(['return', 'revoke'])('期限切れ後に直接 %s しても承認履歴を変更しない', async (action) => {
+    const { admin, user, leaseId } = await expiredLease();
+    const result = await call(action === 'return' ? user : admin, 'POST', `/api/leases/${leaseId}/${action}`, { reason: '利用終了' });
+    expect(result.statusCode).toBe(409);
+    expect((await ctx.pool.query('select status, revoked_at from leases')).rows).toEqual([{ status: 'expired', revoked_at: null }]);
+    expect((await ctx.pool.query('select status, returned_at from usage_requests')).rows).toEqual([{ status: 'approved', returned_at: null }]);
+    expect((await ctx.pool.query(`select 1 from audit_logs where action in ('lease.returned','lease.revoked')`)).rowCount).toBe(0);
+  });
+
+  it.each(['suspend', 'retire'])('%s の失効件数には期限内の鍵だけを含める', async (action) => {
+    const { id, admin, user } = await expiredLease();
+    expect((await approve(admin, await requestUse(user, id))).statusCode).toBe(200);
+    const body = action === 'suspend' ? { scope: 'agent', reason: '点検のため停止' } : { reason: '後継へ移行するため' };
+    const result = await call(admin, 'POST', `/api/agents/${id}/${action}`, body);
+    expect(result.statusCode).toBe(200);
+    if (action === 'suspend') expect(result.json().result.revokedLeases).toBe(1);
+    const keys = await ctx.pool.query('select status, revoked_at is not null as revoked from leases order by status');
+    expect(keys.rows).toEqual([{ status: 'expired', revoked: false }, { status: 'revoked', revoked: true }]);
+    const audit = await ctx.pool.query(`select detail from audit_logs where action in ('agent.suspended','agent.retired')`);
+    expect(audit.rows).toEqual([{ detail: expect.objectContaining({ revokedLeases: 1 }) }]);
   });
 });
 

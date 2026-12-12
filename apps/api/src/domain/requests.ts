@@ -1,11 +1,11 @@
 import type { LeaseView, RiskLevel, SessionUser, UsageRequestView, UsageStatus } from '@agenthub/shared';
 import { can } from '@agenthub/shared';
-import type { DbPool } from '../db';
+import type { DbClient, DbPool } from '../db';
 import { withTransaction } from '../db';
 import { writeAudit } from '../audit';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { newLeaseKey, sha256 } from '../security';
-import { getAgentRow, type AgentRow } from './agents';
+import type { AgentRow } from './agents';
 
 function iso(value: Date | string | null | undefined): string | null {
   if (!value) return null;
@@ -38,7 +38,11 @@ export async function createUsageRequest(
   if (!can(user.role, 'request')) throw forbidden('利用申請を行う権限がありません');
   if (input.periodEnd < input.periodStart) throw badRequest('期間の終了日は開始日以降にしてください');
   return withTransaction(pool, async (client) => {
-    const agent = await getAgentRow(client, input.agentId);
+    // 公開状態の確認から申請の保存まで、停止・廃止との順序を確定させる。
+    const { rows: [agent] } = await client.query<Pick<AgentRow, 'id' | 'agent_id' | 'name' | 'status'>>(
+      `select id, agent_id, name, status from agents where id = $1 for share`,
+      [input.agentId],
+    );
     if (!agent) throw notFound('エージェントが見つかりません');
     if (agent.status !== 'published') throw conflict('公開中のエージェントだけ利用申請できます');
     const requestNo = await nextNo(client, 'request_no_seq', 'REQ');
@@ -62,9 +66,12 @@ export function seesAllRequests(role: SessionUser['role']): boolean {
   return ['admin', 'approver', 'auditor', 'security'].includes(role);
 }
 
+// 一覧を開いた順序にかかわらず、期限を過ぎた鍵を有効と表示しない。
+const LEASE_STATUS = `case when l.status='active' and l.expires_at <= now() then 'expired' else l.status end`;
+
 const REQUEST_SELECT = `
   select r.*, a.name as agent_name, a.agent_id as agent_code, a.risk_level,
-         l.id as lease_id, l.lease_no, l.key_prefix, l.issued_at, l.expires_at, l.status as lease_status
+         l.id as lease_id, l.lease_no, l.key_prefix, l.issued_at, l.expires_at, ${LEASE_STATUS} as lease_status
     from usage_requests r
     join agents a on a.id = r.agent_id
     left join lateral (
@@ -93,6 +100,7 @@ export async function listUsageRequests(pool: DbPool, user: SessionUser, status?
     agentName: r.agent_name,
     riskLevel: r.risk_level as RiskLevel,
     requesterName: r.requester_name,
+    isRequester: r.requester_id === user.id,
     department: r.department,
     purpose: r.purpose,
     periodStart: dateOnly(r.period_start),
@@ -168,7 +176,7 @@ export async function decideUsageRequest(
     const plainKey = newLeaseKey();
     const leaseNo = await nextNo(client, 'lease_no_seq', 'LSE');
     const expiresAt = new Date(`${dateOnly(request.period_end)}T23:59:59+09:00`);
-    if (expiresAt.getTime() < Date.now()) throw badRequest('利用期間の終了日が過去です');
+    if (expiresAt.getTime() <= Date.now()) throw badRequest('利用期間の終了日が過去です');
 
     const lease = await client.query<{ id: string }>(
       `insert into leases (lease_no, agent_id, request_id, department, key_hash, key_prefix, expires_at, status)
@@ -203,8 +211,20 @@ export async function decideUsageRequest(
   });
 }
 
+/** 行ロック取得後の時刻で判定。期限切れなら期限切れへの更新だけを確定し、呼び出し側で409を返す。 */
+async function finishLease(client: DbClient, leaseId: string, action: 'returned' | 'revoked'): Promise<boolean> {
+  const result = await client.query(
+    `update leases
+        set status = case when expires_at <= statement_timestamp() then 'expired' else $2 end,
+            revoked_at = case when $2 = 'revoked' and expires_at > statement_timestamp() then statement_timestamp() end
+      where id = $1 and status = 'active' returning status`,
+    [leaseId, action],
+  );
+  return result.rows[0]?.status === action;
+}
+
 export async function returnLease(pool: DbPool, user: SessionUser, leaseId: string, reason: string): Promise<void> {
-  await withTransaction(pool, async (client) => {
+  const returned = await withTransaction(pool, async (client) => {
     const result = await client.query(
       `select l.*, r.requester_id from leases l left join usage_requests r on r.id = l.request_id where l.id = $1 for update of l`,
       [leaseId],
@@ -213,7 +233,7 @@ export async function returnLease(pool: DbPool, user: SessionUser, leaseId: stri
     if (!lease) throw notFound('貸出が見つかりません');
     if (lease.status !== 'active') throw conflict('有効な貸出ではありません');
     if (user.role !== 'admin' && lease.requester_id !== user.id) throw forbidden('返却できるのは申請者または基盤管理者です');
-    await client.query(`update leases set status='returned' where id=$1`, [leaseId]);
+    if (!(await finishLease(client, leaseId, 'returned'))) return false;
     if (lease.request_id) {
       await client.query(`update usage_requests set status='returned', returned_at=now() where id=$1`, [lease.request_id]);
     }
@@ -222,23 +242,27 @@ export async function returnLease(pool: DbPool, user: SessionUser, leaseId: stri
       action: 'lease.returned', targetType: 'lease', targetId: leaseId,
       detail: { leaseNo: lease.lease_no, reason },
     });
+    return true;
   });
+  if (!returned) throw conflict('有効な貸出ではありません');
 }
 
 export async function revokeLease(pool: DbPool, user: SessionUser, leaseId: string, reason: string): Promise<void> {
   if (!can(user.role, 'kill')) throw forbidden('鍵の失効を実行できるのは基盤管理者またはセキュリティ担当です');
-  await withTransaction(pool, async (client) => {
+  const revoked = await withTransaction(pool, async (client) => {
     const result = await client.query(`select * from leases where id = $1 for update`, [leaseId]);
     const lease = result.rows[0];
     if (!lease) throw notFound('貸出が見つかりません');
     if (lease.status !== 'active') throw conflict('有効な貸出ではありません');
-    await client.query(`update leases set status='revoked', revoked_at=now() where id=$1`, [leaseId]);
+    if (!(await finishLease(client, leaseId, 'revoked'))) return false;
     await writeAudit(client, {
       actorId: user.id, actorName: user.name, actorRole: user.role,
       action: 'lease.revoked', targetType: 'lease', targetId: leaseId,
       detail: { leaseNo: lease.lease_no, reason },
     });
+    return true;
   });
+  if (!revoked) throw conflict('有効な貸出ではありません');
 }
 
 export async function listLeases(pool: DbPool, user: SessionUser): Promise<LeaseView[]> {
@@ -249,7 +273,7 @@ export async function listLeases(pool: DbPool, user: SessionUser): Promise<Lease
     where = `where r.requester_id = $1`;
   }
   const result = await pool.query(
-    `select l.*, a.name as agent_name
+    `select l.*, a.name as agent_name, ${LEASE_STATUS} as lease_status
        from leases l
        join agents a on a.id = l.agent_id
        left join usage_requests r on r.id = l.request_id
@@ -266,7 +290,7 @@ export async function listLeases(pool: DbPool, user: SessionUser): Promise<Lease
     keyPrefix: r.key_prefix,
     issuedAt: iso(r.issued_at)!,
     expiresAt: iso(r.expires_at)!,
-    status: r.status,
+    status: r.lease_status,
   }));
 }
 
@@ -274,7 +298,7 @@ export async function listLeases(pool: DbPool, user: SessionUser): Promise<Lease
 export async function expireLeases(pool: DbPool): Promise<number> {
   const result = await pool.query(
     `with updated as (
-       update leases set status='expired' where status='active' and expires_at < now() returning 1
+       update leases set status='expired' where status='active' and expires_at <= now() returning 1
      ) select count(*)::int as count from updated`,
   );
   return result.rows[0]?.count ?? 0;

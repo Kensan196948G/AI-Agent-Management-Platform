@@ -1,30 +1,25 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app';
 import { productionProblems } from '../src/production-guard';
 import { config, parseAppMode } from '../src/config';
 import type { DbPool } from '../src/db';
 import { BootstrapError, bootstrapProd, parsePinFileArg } from '../db/scripts/bootstrap-prod';
-import { createTestContext, login, resetDatabase, type TestContext } from './helpers';
+import { createTestContext, login, seedTestUsersAndMasters, type TestContext } from './helpers';
 
 let ctx: TestContext;
 const originalMode = config.appMode;
 let tmpDir: string;
 
-beforeAll(async () => {
+beforeEach(async () => {
   ctx = await createTestContext();
-});
-afterAll(async () => {
-  config.appMode = originalMode;
-  await ctx.app.close();
-  await ctx.pool.end();
-});
-beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-bootstrap-'));
 });
-afterEach(() => {
+afterEach(async () => {
+  await ctx.app.close();
+  await ctx.pool.end();
   config.appMode = originalMode;
   fs.rmSync(tmpDir, { recursive: true, force: true });
   vi.restoreAllMocks();
@@ -34,12 +29,6 @@ afterEach(() => {
 function failingPool(): DbPool {
   const fail = () => Promise.reject(new Error('connect ECONNREFUSED internal-secret-detail user=agenthub'));
   return { query: fail, connect: fail, end: () => Promise.resolve(), on: () => undefined } as unknown as DbPool;
-}
-
-async function truncateAll(pool: DbPool): Promise<void> {
-  await pool.query(`truncate table audit_logs, leases, usage_requests, review_decisions, review_steps,
-    sandbox_tests, auto_checks, agent_guards, agent_tools, agent_knowledge, agents, sessions,
-    app_users, tools, knowledge_sources, ai_models restart identity cascade`);
 }
 
 async function count(table: string): Promise<number> {
@@ -84,7 +73,7 @@ describe('本番モードの公開API', () => {
   });
 
   it('demo-users: 本番では demo=false と配布PINの案内を返す', async () => {
-    await resetDatabase(ctx.pool);
+    await seedTestUsersAndMasters(ctx.pool);
     config.appMode = 'production';
     const prod = await ctx.app.inject({ method: 'GET', url: '/api/auth/demo-users' });
     expect(prod.statusCode).toBe(200);
@@ -110,7 +99,6 @@ describe('本番初期化（bootstrap-prod）', () => {
   });
 
   it('--pin-file が無ければ中止する', async () => {
-    await truncateAll(ctx.pool);
     await expect(bootstrapProd({ pool: ctx.pool, pinFile: undefined, forbiddenDatabases: [] })).rejects.toBeInstanceOf(
       BootstrapError,
     );
@@ -118,7 +106,6 @@ describe('本番初期化（bootstrap-prod）', () => {
   });
 
   it('デモ・テスト用DB名では拒否する', async () => {
-    await truncateAll(ctx.pool);
     const pinFile = path.join(tmpDir, 'pins.txt');
     // 既定の禁止リスト（agenthub_mvp / agenthub_test）を使う。
     await expect(bootstrapProd({ pool: ctx.pool, pinFile })).rejects.toThrow(/agenthub_test/);
@@ -129,7 +116,7 @@ describe('本番初期化（bootstrap-prod）', () => {
   });
 
   it('利用者が既に居れば何もしない', async () => {
-    await resetDatabase(ctx.pool);
+    await seedTestUsersAndMasters(ctx.pool);
     const before = { users: await count('app_users'), tools: await count('tools'), audits: await count('audit_logs') };
     const pinFile = path.join(tmpDir, 'pins.txt');
     const result = await bootstrapProd({ pool: ctx.pool, pinFile, forbiddenDatabases: ['agenthub_mvp'] });
@@ -141,7 +128,6 @@ describe('本番初期化（bootstrap-prod）', () => {
   });
 
   it('PINファイルが既に存在すれば上書きせず中止する', async () => {
-    await truncateAll(ctx.pool);
     const pinFile = path.join(tmpDir, 'pins.txt');
     fs.writeFileSync(pinFile, 'keep-me\n');
     await expect(bootstrapProd({ pool: ctx.pool, pinFile, forbiddenDatabases: ['agenthub_mvp'] })).rejects.toThrow(
@@ -154,7 +140,6 @@ describe('本番初期化（bootstrap-prod）', () => {
   });
 
   it('6ロールを乱数PINで作成し、そのPINでログインできる', async () => {
-    await truncateAll(ctx.pool);
     const logSpy = vi.spyOn(console, 'log');
     const errorSpy = vi.spyOn(console, 'error');
     const pinFile = path.join(tmpDir, 'pins.txt');
@@ -231,6 +216,7 @@ describe('本番の安全確認（追加）', () => {
   });
 
   it('本番モードの起動確認は、設定漏れ・テスト用DB・デモアカウントを問題にする', async () => {
+    await seedTestUsersAndMasters(ctx.pool);
     const missing = await productionProblems(ctx.pool, {});
     expect(missing.join('\n')).toMatch(/PORT/);
     expect(missing.join('\n')).toMatch(/CORS_ORIGINS/);

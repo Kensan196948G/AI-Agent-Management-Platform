@@ -21,7 +21,16 @@ export function readRawSample() {
 }
 
 export function injectBridge(rawHtml) {
-  const injected = rawHtml.replace('</body>', `  ${BRIDGE_TAG}\n</body>`);
-  if (injected === rawHtml) throw new Error('could not inject db-bridge.js (no </body>)');
+  // 原本はブリッジ起動前に前回の画面を復元し、以後も画面全体を定期保存する。
+  // DB版ではその区間だけを配信前に置き換え、原本用の保存領域・テーマ設定には触れない。
+  const memoryOnly = rawHtml
+    .replace(/var KEY='aamp-demo-v2',S;[\s\S]*?(?=\/\* ---------- audit \/ notify \/ toast ---------- \*\/)/,
+      'var fresh=true,S=seed();function save(){}\n')
+    .replace('try{localStorage.removeItem(KEY);}catch(e){}', '');
+  if (memoryOnly === rawHtml || memoryOnly.includes('aamp-demo-v2') || /\bKEY\b/.test(memoryOnly)) {
+    throw new Error('could not isolate offline sample storage');
+  }
+  const injected = memoryOnly.replace('</body>', `  ${BRIDGE_TAG}\n</body>`);
+  if (injected === memoryOnly) throw new Error('could not inject db-bridge.js (no </body>)');
   return injected;
 }

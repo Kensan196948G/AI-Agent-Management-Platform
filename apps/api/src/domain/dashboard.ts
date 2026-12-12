@@ -26,11 +26,14 @@ export async function getDashboard(pool: DbPool, user: SessionUser): Promise<Das
     ),
     pool.query(`select risk_level, count(*)::int as count from agents group by risk_level order by risk_level`),
     pool.query(
-      `select a.id, a.name, a.risk_level, rs.step_key, rs.assignee_role, rs.required_approvals, rs.due_at
+      `select a.id, a.name, a.risk_level, rs.step_key, rs.assignee_role, rs.required_approvals, rs.due_at,
+              exists (select 1 from review_decisions rd
+                       where rd.step_id = rs.id and rd.actor_role = $1 and rd.decision = 'approved') as already_approved
          from agents a
          join review_steps rs on rs.agent_id = a.id and rs.agent_version = a.version and rs.status = 'current'
         where a.status = 'in_review'
         order by rs.due_at nulls last`,
+      [user.role],
     ),
     pool.query(
       `select count(*)::int as count from usage_requests
@@ -40,7 +43,8 @@ export async function getDashboard(pool: DbPool, user: SessionUser): Promise<Das
     pool.query(
       `select count(*)::int as count from leases l
          left join usage_requests r on r.id = l.request_id
-        where l.status = 'active' and ($1 in ('admin','approver','auditor','security') or r.requester_id = $2)`,
+        where l.status = 'active' and l.expires_at > now()
+          and ($1 in ('admin','approver','auditor','security') or r.requester_id = $2)`,
       [user.role, user.id],
     ),
     pool.query(
@@ -59,12 +63,13 @@ export async function getDashboard(pool: DbPool, user: SessionUser): Promise<Das
     overdue: r.due_at ? new Date(r.due_at).getTime() < Date.now() : false,
     assigneeRole: r.assignee_role as string,
     requiredApprovals: Number(r.required_approvals),
+    alreadyApproved: r.already_approved as boolean,
   }));
-  const myTurn = reviews.filter((r) => canActOnStep(user.role, r.stepKey, r.assigneeRole, r.requiredApprovals));
+  const myTurn = reviews.filter((r) => !r.alreadyApproved && canActOnStep(user.role, r.stepKey, r.assigneeRole, r.requiredApprovals));
 
   const activeLeases = await pool.query(
     `select l.*, a.name as agent_name from leases l join agents a on a.id = l.agent_id
-      where l.status = 'active' and l.expires_at < now() + interval '3 days'
+      where l.status = 'active' and l.expires_at > now() and l.expires_at < now() + interval '3 days'
         and ($1 in ('admin','approver','auditor','security') or exists (
           select 1 from usage_requests r where r.id = l.request_id and r.requester_id = $2))
       order by l.expires_at limit 10`,

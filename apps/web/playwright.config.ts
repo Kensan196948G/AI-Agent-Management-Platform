@@ -1,11 +1,13 @@
+import { existsSync } from 'node:fs';
 import { defineConfig } from '@playwright/test';
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:19751';
-const executablePath =
-  process.env.CHROME_PATH ?? '/home/kensan/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+const localChrome = '/home/kensan/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+const executablePath = process.env.CHROME_PATH ?? (existsSync(localChrome) ? localChrome : undefined);
 
 export default defineConfig({
   testDir: './e2e',
+  outputDir: './test-results/console',
   globalSetup: './e2e/global-setup.ts',
   timeout: baseURL.startsWith('https') ? 180_000 : 90_000,
   expect: { timeout: 10_000 },

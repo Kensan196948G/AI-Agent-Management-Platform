@@ -204,7 +204,7 @@ export async function getAgentDetail(pool: DbPool, id: string, user: SessionUser
     pool.query<{ requests: string; leases: string }>(
       `select
          (select count(*) from usage_requests where agent_id = $1) as requests,
-         (select count(*) from leases where agent_id = $1 and status = 'active') as leases`,
+         (select count(*) from leases where agent_id = $1 and status = 'active' and expires_at > now()) as leases`,
       [id],
     ),
   ]);
@@ -354,6 +354,10 @@ export async function listAgents(pool: DbPool, user: SessionUser, opts: ListAgen
     conditions.push(`exists (
       select 1 from review_steps rs
        where rs.agent_id = a.id and rs.agent_version = a.version and rs.status = 'current'
+         and not exists (
+           select 1 from review_decisions rd
+            where rd.step_id = rs.id and rd.actor_role = $${params.length} and rd.decision = 'approved'
+         )
          and (rs.assignee_role = $${params.length}
               or (rs.step_key = 'final' and rs.required_approvals > 1 and $${params.length}::text = 'security'))
     )`);
@@ -781,6 +785,21 @@ async function publishAgent(client: DbClient, agent: AgentRow, user: SessionUser
   return code;
 }
 
+/** 停止・廃止時にすでに期限を過ぎた鍵は、失効件数に含めない。 */
+async function revokeAgentLeases(client: DbClient, ids: string[]): Promise<number> {
+  const result = await client.query<{ count: number }>(
+    `with updated as (
+       update leases
+          set status = case when expires_at <= statement_timestamp() then 'expired' else 'revoked' end,
+              revoked_at = case when expires_at > statement_timestamp() then statement_timestamp() end
+        where agent_id = any($1::uuid[]) and status = 'active'
+        returning status
+     ) select count(*)::int as count from updated where status = 'revoked'`,
+    [ids],
+  );
+  return result.rows[0].count;
+}
+
 export interface SuspendResult {
   suspended: Array<{ id: string; name: string; code: string | null }>;
   revokedLeases: number;
@@ -807,14 +826,14 @@ export async function suspendAgents(
         `select * from agents where status = 'published' or id = $1 order by id for update`,
         [agentId],
       );
-      if (!all.rows.some((t) => t.id === agentId)) throw notFound('エージェントが見つかりません');
       targets = all.rows;
     } else {
-      const agent = await lockAgent(client, agentId);
-      if (agent.status !== 'published' && agent.status !== 'suspended') {
-        throw conflict('公開中または停止中のエージェントだけ停止できます');
-      }
-      targets = [agent];
+      targets = [await lockAgent(client, agentId)];
+    }
+    const origin = scope === 'all' ? targets.find((t) => t.id === agentId.toLowerCase()) : targets[0];
+    if (!origin) throw notFound('エージェントが見つかりません');
+    if (origin.status !== 'published' && origin.status !== 'suspended') {
+      throw conflict('公開中または停止中のエージェントだけ停止できます');
     }
     const suspended: Array<{ id: string; name: string; code: string | null }> = [];
     for (const target of targets) {
@@ -822,17 +841,7 @@ export async function suspendAgents(
       await client.query(`update agents set status='suspended', suspended_at=now(), updated_at=now() where id=$1`, [target.id]);
       suspended.push({ id: target.id, name: target.name, code: target.agent_id });
     }
-    const ids = suspended.map((s) => s.id);
-    const revoked = ids.length
-      ? await client.query<{ count: string }>(
-          `with updated as (
-             update leases set status='revoked', revoked_at=now()
-              where agent_id = any($1::uuid[]) and status='active' returning 1
-           ) select count(*)::text as count from updated`,
-          [ids],
-        )
-      : { rows: [{ count: '0' }] };
-    const revokedLeases = Number(revoked.rows[0]?.count ?? 0);
+    const revokedLeases = await revokeAgentLeases(client, suspended.map((s) => s.id));
 
     await writeAudit(client, {
       actorId: user.id, actorName: user.name, actorRole: user.role,
@@ -877,14 +886,11 @@ export async function retireAgent(pool: DbPool, user: SessionUser, agentId: stri
     const agent = await lockAgent(client, agentId);
     if (!['published', 'suspended'].includes(agent.status)) throw conflict('公開中または停止中のエージェントだけ廃止できます');
     await client.query(`update agents set status='retired', retired_at=now(), updated_at=now() where id=$1`, [agentId]);
-    const revoked = await client.query(
-      `update leases set status='revoked', revoked_at=now() where agent_id=$1 and status='active'`,
-      [agentId],
-    );
+    const revokedLeases = await revokeAgentLeases(client, [agentId]);
     await writeAudit(client, {
       actorId: user.id, actorName: user.name, actorRole: user.role,
       action: 'agent.retired', targetType: 'agent', targetId: agentId,
-      detail: { reason, code: agent.agent_id, revokedLeases: revoked.rowCount ?? 0 },
+      detail: { reason, code: agent.agent_id, revokedLeases },
     });
   });
 }

@@ -102,7 +102,11 @@ export async function serveStatic(request: Request, env: Env): Promise<Response>
     return withHeaders(await env.ASSETS.fetch(assetRequest(request, '/index.html')), HTML_HEADERS);
   }
   if (url.pathname === '/raw' || url.pathname === '/raw.html') {
-    return withHeaders(await env.ASSETS.fetch(assetRequest(request, '/raw.html')), HTML_HEADERS);
+    // 原本のスクリプトが同じホストに残る旧DB画面の保存状態を読まないようにする。
+    return withHeaders(await env.ASSETS.fetch(assetRequest(request, '/raw.html')), {
+      ...HTML_HEADERS,
+      'content-security-policy': 'sandbox allow-scripts allow-downloads allow-modals',
+    });
   }
   if (url.pathname === '/console') {
     return Response.redirect(new URL('/console/', url).toString(), 302);

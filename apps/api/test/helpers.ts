@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { Role } from '@agenthub/shared';
 import { buildApp } from '../src/app';
-import { createPool, type DbPool } from '../src/db';
+import type { DbPool } from '../src/db';
+import { isolatedPool } from './isolated-db';
 import { hashPinSync } from '../src/security';
 
 export const TEST_USERS: Array<{ id: string; login: string; name: string; role: Role; department: string }> = [
@@ -19,18 +20,12 @@ export interface TestContext {
 }
 
 export async function createTestContext(): Promise<TestContext> {
-  const pool = createPool('test');
+  const pool = await isolatedPool();
   const app = await buildApp({ pool, logger: false });
   return { app, pool };
 }
 
-export async function resetDatabase(pool: DbPool): Promise<void> {
-  await pool.query(`truncate table audit_logs, leases, usage_requests, review_decisions, review_steps,
-    sandbox_tests, auto_checks, agent_guards, agent_tools, agent_knowledge, agents, sessions,
-    app_users, tools, knowledge_sources, ai_models restart identity cascade`);
-  await pool.query(`alter sequence agent_code_seq restart with 1`);
-  await pool.query(`alter sequence request_no_seq restart with 1`);
-  await pool.query(`alter sequence lease_no_seq restart with 1`);
+export async function seedTestUsersAndMasters(pool: DbPool): Promise<void> {
   const { salt, hash } = hashPinSync('1234');
   for (const user of TEST_USERS) {
     await pool.query(

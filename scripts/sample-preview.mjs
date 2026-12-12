@@ -75,6 +75,7 @@ const server = http.createServer((request, response) => {
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
+      'content-security-policy': 'sandbox allow-scripts allow-downloads allow-modals',
     });
     response.end(rawHtml);
     return;

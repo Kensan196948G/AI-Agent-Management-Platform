@@ -605,6 +605,7 @@ export interface UsageRequestView {
   agentName: string;
   riskLevel: RiskLevel;
   requesterName: string;
+  isRequester: boolean;
   department: string;
   purpose: string;
   periodStart: string;
