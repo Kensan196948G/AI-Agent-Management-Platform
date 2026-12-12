@@ -2,8 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { STEP_LABEL } from '@agenthub/shared';
 import type { AppDeps } from '../app';
 import { requireUser } from '../auth';
-import { accessAllowed } from '../domain/agents';
-import { expireLeases, seesAllRequests } from '../domain/requests';
+import { accessAllowed, pendingResumes } from '../domain/agents';
+import { currentSubject } from '../identity';
+import { expireLeases, seesAllRequests, CLAIM_STATE_SQL, isRequester, isSelfDecision } from '../domain/requests';
 import { canReadAudit } from './audit';
 
 const TEMPLATE_META: Record<string, { en: string; cat: string; ic: string; c: string }> = {
@@ -45,6 +46,10 @@ const ACTION_LABEL: Record<string, string> = {
   'request.created': '利用申請',
   'request.approved': '申請承認',
   'request.rejected': '申請却下',
+  'request.withdrawn': '申請取り下げ',
+  'agent.resume_requested': '再開申請',
+  'agent.resume_rejected': '再開差し戻し',
+  'agent.resume_reviewed': '再開審査',
   'lease.issued': '鍵の発行',
   'lease.returned': '返却',
   'lease.revoked': '鍵の失効',
@@ -116,7 +121,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
   app.get('/api/sample/bootstrap', async (request) => {
     const user = requireUser(request);
     // 一覧APIと同じ参照範囲にする（このまとめ取得を認可の抜け道にしない）。
-    const ownOnly = seesAllRequests(user.role) ? [] : [user.id];
+    const ownOnly = seesAllRequests(user.role) ? [] : [user.id, currentSubject()];
     // 監査担当以外は、ダッシュボードの「最近の動き」と同じ直近12件まで。
     const auditLimit = canReadAudit(user.role) ? 100 : 12;
     await expireLeases(deps.pool);
@@ -133,18 +138,19 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       deps.pool.query(`select key, name from tools`),
       deps.pool.query(`select key, name from ai_models`),
       deps.pool.query(
-        `select r.*, a.name as agent_name, a.agent_id as agent_code, a.version as agent_version, a.risk_level
+        `select r.*, a.name as agent_name, a.agent_id as agent_code, a.version as agent_version, a.risk_level, ${CLAIM_STATE_SQL} as claim_state
            from usage_requests r join agents a on a.id = r.agent_id
-          ${ownOnly.length ? 'where r.requester_id = $1' : ''}
+           left join lateral (select id from leases where request_id=r.id limit 1) l on true
+          ${ownOnly.length ? 'where r.requester_id = $1 and (r.requester_subject is null or r.requester_subject=$2)' : ''}
           order by r.created_at desc limit 100`,
         ownOnly,
       ),
       deps.pool.query(
-        `select l.*, r.requester_id, a.name as agent_name, a.agent_id as agent_code
+        `select l.*, r.requester_id, r.requester_subject, a.name as agent_name, a.agent_id as agent_code
            from leases l
            join agents a on a.id = l.agent_id
            left join usage_requests r on r.id = l.request_id
-          where l.status = 'active' and l.expires_at > now() ${ownOnly.length ? 'and r.requester_id = $1' : ''}
+          where l.status = 'active' and l.expires_at > now() ${ownOnly.length ? 'and r.requester_id = $1 and (r.requester_subject is null or r.requester_subject=$2)' : ''}
           order by l.issued_at desc limit 100`,
         ownOnly,
       ),
@@ -165,9 +171,9 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
 
     const toolNameByKey = new Map<string, string>(toolRows.rows.map((row) => [row.key, row.name]));
     const modelNameByKey = new Map<string, string>(modelRows.rows.map((row) => [row.key, row.name]));
-    // 下書きはサンプル画面に扱う場所がなく、状態表記もないため含めない（編集はコンソール版）。
-    const visibleRows = agentRows.rows.filter((row) => row.status !== 'draft' && accessAllowed(row, user));
-    const agents = visibleRows.map((row) => {
+    const visibleRows = agentRows.rows.filter(row => accessAllowed(row,user) &&
+      (row.status !== 'draft' || (user.role === 'developer' && row.created_by === user.id)));
+    const views = visibleRows.map((row) => {
       const meta = TEMPLATE_META[row.template_key] ?? TEMPLATE_META.blank;
       const guards = {
         pii: Boolean(row.guards?.pii),
@@ -219,6 +225,9 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
         },
       };
     });
+    const drafts = views.flatMap((view,i) => visibleRows[i].status === 'draft'
+      ? [{ id: view._dbId, name: view.name, spec: view.spec, updatedAt: epoch(visibleRows[i].updated_at) }] : []);
+    const agents = views.filter(view => view.status !== 'draft');
     const agentByUuid = new Map(agents.map((agent) => [agent._dbId, agent]));
 
     // 審査中/差し戻しのエージェントを S04 用の「新規登録」申請として組み立てる
@@ -344,7 +353,14 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       byRole: 'user',
       lv: row.risk_level,
       at: epoch(row.created_at),
-      status: REQUEST_STATUS[row.status] ?? row.status,
+      status: row.status === 'cancelled' ? (row.approver_id ? '取消済み' : '取り下げ済み') : REQUEST_STATUS[row.status] ?? row.status,
+      _status: row.status,
+      _mine: isRequester(row, user),
+      _selfDecision: isSelfDecision(row, user),
+      _canClaim: isRequester(row, user) && row.claim_state === 'ready',
+      _claimState: row.claim_state,
+      _periodStart: dateOnly(row.period_start),
+      _periodEnd: dateOnly(row.period_end),
       purpose: row.purpose,
       period: `${dateOnly(row.period_start)} 〜 ${dateOnly(row.period_end)}`,
       diff: [],
@@ -370,7 +386,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       status: row.status,
       _dbId: row.id,
       _agentId: row.agent_id,
-      _mine: row.requester_id === user.id,
+      _mine: isRequester(row, user),
     }));
 
     const audit = auditRows.rows.map((row) => ({
@@ -422,11 +438,25 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       });
     }
 
+    const resumes = (await pendingResumes(deps.pool, user)).flatMap(item => {
+      const agent = agentByUuid.get(item.agentId);
+      if (!agent || agent.status !== '停止中') return [];
+      return [{
+        id: 'RES-' + item.id, type: '再開申請', agent: agent.id, title: item.agentName + ' の再開',
+        by: item.requestedBy, lv: agent.lv, at: epoch(item.createdAt), purpose: item.reason,
+        period: '最終承認後', diff: [], add: [], finding: null, status: '審査中',
+        checks: [false,false,false,false], need: agent.lv >= 4 ? 2 : 1,
+        approvals: item.reviewedAt ? [{ role: 'approver', at: epoch(item.reviewedAt), cm: '' }] : [],
+        note: '', _kind: 'resume', _dbId: item.id, _canDecide: item.canDecide,
+      }];
+    });
     return neutralizeMarkup({
+      drafts,
       source: 'db',
+      viewerId: user.id,
       generatedAt: new Date().toISOString(),
       agents,
-      requests: [...reviewRequests, ...usageRequests],
+      requests: [...reviewRequests, ...usageRequests, ...resumes],
       lendings,
       audit,
       notifs: notifs.slice(0, 30),

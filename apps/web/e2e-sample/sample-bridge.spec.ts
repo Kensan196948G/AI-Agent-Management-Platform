@@ -6,6 +6,8 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
  * 画面のクリックはサンプル本来のUI要素（data-act / data-in）を使い、状態の初期選択だけを補助する。
  */
 test.describe.configure({ mode: 'serial' });
+// 鍵を含む通信や画面を成果物に残さない。
+test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
 async function openApp(page: Page): Promise<string[]> {
   const errors: string[] = [];
@@ -282,71 +284,169 @@ test('S04 セキュリティ審査の承認がDBに反映される', async ({ pa
   expect(reviews.find((review) => review.stepKey === 'business')?.status).toBe('current');
 });
 
-test('S02→S05 利用申請・承認・鍵発行がDBに反映される', async ({ page, request }) => {
-  await openApp(page);
-  await switchRole(page, 'user');
-  await page.getByText('エージェントカタログ').first().click();
-  await page.waitForTimeout(500);
-  await page.getByText('社内文書QA').first().click();
-  await page.waitForTimeout(500);
-  const purpose = `E2E: DBブリッジ経由の利用申請 ${Date.now()}`;
-  await page.locator('#u-purpose').fill(purpose);
-  const me = await (await page.request.get('/api/auth/me')).json();
-  await expect(page.locator('#u-to')).toHaveValue(me.user.department);
-  await page.locator('#u-period').selectOption('custom');
-  await page.locator('#u-start').fill('2030-05-02');
-  await page.locator('#u-end').fill('2030-05-01');
-  await page.locator('[data-act="requestUse"]').click();
-  await expect(page.getByText(/開始日と終了日を確認/)).toBeVisible();
-  await expect(page.locator('#u-purpose')).toHaveValue(purpose);
-  await page.locator('#u-period').selectOption({ label: '1か月（試行）' });
-  await page.locator('[data-act="requestUse"]').click();
-  await page.waitForTimeout(2000);
+test.describe('S02→S05 利用申請と本人による鍵の受け取り', () => {
 
-  const created = await page.evaluate(() => {
-    const S = (window as unknown as { __S: { requests: Array<{ id: string; type: string; purpose: string; status: string }> } }).__S;
-    return S.requests.filter((item) => item.type === '利用申請' && item.purpose.indexOf('E2E: DBブリッジ経由の利用申請') === 0);
+  async function afterRefresh(page: Page, action: () => Promise<unknown>) {
+    const refreshed = page.waitForResponse('**/api/sample/bootstrap');
+    await action();
+    const { generatedAt } = await (await refreshed).json();
+    await page.waitForFunction((at) =>
+      (window as unknown as { __DB?: { generatedAt: string } }).__DB?.generatedAt === at, generatedAt);
+  }
+
+  async function asRole(page: Page, role: string) {
+    if (await page.locator('#role').inputValue() !== role) {
+      await afterRefresh(page, () => page.selectOption('#role', role));
+    }
+  }
+
+  async function apply(page: Page, role: string, future = false) {
+    await openApp(page);
+    await asRole(page, role);
+    await page.locator('#nav [data-r="catalog"]').click();
+    await page.locator('#cards .acard').filter({ hasText: '社内文書QA' }).click();
+    const purpose = `E2E: DBブリッジ経由の利用申請 ${Date.now()}`;
+    await page.locator('#u-purpose').fill(purpose);
+    const me = await (await page.request.get('/api/auth/me')).json();
+    await expect(page.locator('#u-to')).toHaveValue(me.user.department);
+    if (future) {
+      const day = (offset: number) => new Date(Date.now() + 9 * 3600000 + offset * 86400000).toISOString().slice(0, 10);
+      await page.locator('#u-period').selectOption('custom');
+      await page.locator('#u-start').fill(day(2));
+      await page.locator('#u-end').fill(day(1));
+      await page.locator('[data-act="requestUse"]').click();
+      await expect(page.getByText(/開始日と終了日を確認/)).toBeVisible();
+      await expect(page.locator('#u-purpose')).toHaveValue(purpose);
+      await page.locator('#u-end').fill(day(3));
+    } else {
+      await page.locator('#u-period').selectOption({ label: '1か月（試行）' });
+    }
+    const created = page.waitForResponse('**/api/usage-requests');
+    await afterRefresh(page, () => page.locator('[data-act="requestUse"]').click());
+    const { requestNo, id } = await (await created).json();
+    expect(requestNo).toMatch(/^REQ-\d{4}-\d{4}$/);
+    await page.locator('#nav [data-r="lend"]').click();
+    await page.locator(`[data-act="selReq"][data-id="${requestNo}"]`).click();
+    return { requestNo: requestNo as string, id: id as string };
+  }
+
+  async function readRequest(page: Page, id: string) {
+    const result = await page.request.get('/api/usage-requests');
+    expect(result.status()).toBe(200);
+    return (await result.json()).requests.find((r: { id: string }) => r.id === id);
+  }
+
+  async function checkAll(page: Page) {
+    const checks = page.locator('[data-act="chk"]');
+    await expect(checks).toHaveCount(4);
+    for (let index = 0; index < 4; index++) await checks.nth(index).click();
+  }
+
+  async function approve(page: Page, requestNo: string, id: string) {
+    await asRole(page, 'approver');
+    await page.locator(`[data-act="selReq"][data-id="${requestNo}"]`).click();
+    await expect(page.locator('[data-act="withdrawUsage"]')).toHaveCount(0);
+    await checkAll(page);
+    const decision = page.waitForResponse(`**/api/usage-requests/${id}/decision`);
+    await afterRefresh(page, () => page.locator('[data-act="approve"]').click());
+    const data = await (await decision).json();
+    expect(data.status).toBe('approved');
+    expect('plainKey' in data || 'lease' in data).toBe(false);
+    expect((await readRequest(page, id)).lease).toBeNull();
+    await expect(page.locator('.lease-key, [data-act="claimUsage"]')).toHaveCount(0);
+  }
+
+  test('承認時には貸出せず、本人だけが鍵を一度受け取って返却できる', async ({ page }) => {
+    const { requestNo, id } = await apply(page, 'user');
+    await approve(page, requestNo, id);
+    const claim = page.locator(`[data-act="claimUsage"][data-id="${requestNo}"]`);
+    await asRole(page, 'admin');
+    await expect(claim).toHaveCount(0);
+    await asRole(page, 'user');
+    const issued = page.waitForResponse(`**/api/usage-requests/${id}/claim`);
+    await afterRefresh(page, () => claim.click());
+    expect((await issued).status()).toBe(200);
+    const dialog = page.getByRole('dialog', { name: '貸出鍵を発行しました' });
+    await expect(dialog).toBeVisible();
+    // 鍵の平文はブラウザの外に出さず、検査結果の真偽値のみ取得。
+    await expect.poll(() => page.evaluate(() => {
+      const key = document.querySelector('.lease-key code')?.textContent;
+      return !!key && key.startsWith('ahk_') && key.length > 12 &&
+        !JSON.stringify([localStorage, sessionStorage, location.href, (window as unknown as { __S: unknown }).__S]).includes(key);
+    })).toBe(true);
+    await dialog.getByRole('button', { name: '閉じる' }).click();
+    await expect(page.locator('.lease-key')).toHaveCount(0);
+    await expect(claim).toHaveCount(0);
+    const saved = await readRequest(page, id);
+    expect(saved.lease.status).toBe('active');
+    expect(saved.canClaim).toBe(false);
+    const loan = page.locator('tr').filter({ hasText: '社内文書QA' }).first();
+    await asRole(page, 'approver');
+    await page.locator('[data-act="lendTab"][data-v="l"]').click();
+    await expect(loan.locator('[data-act="returnLend"]')).toBeDisabled();
+    await asRole(page, 'user');
+    await expect(claim).toHaveCount(0);
+    await expect(loan).toContainText('鍵の有効期限');
+    await expect(loan).not.toContainText('8時間・都度発行');
+    const returned = page.waitForResponse(`**/api/leases/${saved.lease.id}/return`);
+    await afterRefresh(page, () => loan.locator('[data-act="returnLend"]').click());
+    expect((await returned).status()).toBe(200);
+    expect(await readRequest(page, id)).toMatchObject({ status: 'returned', lease: { status: 'returned' } });
   });
-  expect(created.length).toBeGreaterThan(0);
-  const requestNo = created[0].id;
-  expect(requestNo).toMatch(/^REQ-\d{4}-\d{4}$/);
 
-  await switchRole(page, 'approver');
-  await page.getByText('受払・承認').first().click();
-  await page.waitForTimeout(600);
-  const row = page.locator(`[data-act="selReq"][data-id="${requestNo}"]`).first();
-  expect(await row.count()).toBeGreaterThan(0);
-  await row.click();
-  await page.waitForTimeout(400);
-  const checks = page.locator('[data-act="chk"]');
-  for (let index = 0; index < (await checks.count()); index += 1) await checks.nth(index).click();
-  await page.locator('[data-act="approve"]').first().click();
-  await page.waitForTimeout(2500);
+  test('管理者でも自己決裁できず、申請者だけが承認待ちの申請を取り下げられる', async ({ page }) => {
+    const { requestNo, id } = await apply(page, 'admin');
+    await checkAll(page);
+    await expect(page.locator('[data-act="approve"]')).toBeDisabled();
+    await expect(page.locator('[data-act="reject"]')).toBeDisabled();
+    await asRole(page, 'approver');
+    await page.locator(`[data-act="selReq"][data-id="${requestNo}"]`).click();
+    await expect(page.locator('[data-act="withdrawUsage"]')).toHaveCount(0);
+    await asRole(page, 'admin');
+    await page.locator(`[data-act="selReq"][data-id="${requestNo}"]`).click();
+    const withdraw = page.getByRole('button', { name: '申請を取り下げる' });
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await withdraw.click();
+    expect((await readRequest(page, id)).status).toBe('pending');
+    page.once('dialog', (dialog) => dialog.accept());
+    await afterRefresh(page, () => withdraw.click());
+    expect(await readRequest(page, id)).toMatchObject({ status: 'cancelled', lease: null });
+    await expect(page.locator(`[data-act="selReq"][data-id="${requestNo}"]`)).toHaveCount(0);
+    await page.locator('[data-act="lendTab"][data-v="h"]').click();
+    await expect(page.locator('tr').filter({ hasText: requestNo })).toContainText('取り下げ済み');
+  });
 
-  await apiLogin(request);
-  const requests = await request.get('/api/usage-requests');
-  const body = (await requests.json()) as {
-    requests: Array<{ requestNo: string; status: string; lease: { leaseNo: string; status: string } | null }>;
-  };
-  const saved = body.requests.find((item) => item.requestNo === requestNo);
-  expect(saved?.status).toBe('approved');
-  expect(saved?.lease?.status).toBe('active');
-  // 受払の表示と実際の権限が一致する。本人の貸出だけを返却できる。
-  await page.locator('[data-act="lendTab"][data-v="l"]').click();
-  const loans = page.locator('tr').filter({ hasText: '社内文書QA' });
-  await expect(loans.first().locator('[data-act="returnLend"]')).toBeDisabled();
-  await switchRole(page, 'user');
-  await page.locator('[data-act="lendTab"][data-v="l"]').click();
-  const mine = loans.first().locator('[data-act="returnLend"]');
-  await expect(mine).toBeEnabled();
-  await expect(loans.first()).toContainText('鍵の有効期限');
-  await expect(loans.first()).not.toContainText('8時間・都度発行');
-  const returned = page.waitForResponse('**/api/leases/*/return');
-  await mine.click();
-  expect((await returned).status()).toBe(200);
-  const after = await (await request.get('/api/usage-requests')).json();
-  expect(after.requests.find((r: { requestNo: string }) => r.requestNo === requestNo)).toMatchObject({
-    status: 'returned', lease: { status: 'returned' },
+  test('開始日前の承認済み申請は本人に期間を示し、鍵を発行しない', async ({ page }) => {
+    const { requestNo, id } = await apply(page, 'user', true);
+    await approve(page, requestNo, id);
+    await asRole(page, 'user');
+    const scheduled = await readRequest(page, id);
+    expect(scheduled).toMatchObject({ status: 'approved', lease: null, canClaim: false, claimState: 'scheduled' });
+    const row = page.locator('.usage-claim').filter({ hasText: requestNo });
+    await expect(row).toContainText('利用開始前');
+    await expect(row).toContainText(scheduled.periodStart);
+    await expect(row).toContainText(scheduled.periodEnd);
+    await expect(row.locator('[data-act="claimUsage"]')).toHaveCount(0);
+  });
+
+  test('別タブで利用者が変わった後は、元の画面から鍵を発行しない', async ({ page }) => {
+    const { requestNo, id } = await apply(page, 'user');
+    await approve(page, requestNo, id);
+    await asRole(page, 'user');
+    const claim = page.locator(`[data-act="claimUsage"][data-id="${requestNo}"]`);
+    await expect(claim).toBeEnabled();
+    const other = await page.context().newPage();
+    await openApp(other);
+    await asRole(other, 'admin');
+    await page.bringToFront();
+    let claims = 0;
+    page.on('request', (r) => { if (r.url().endsWith('/claim')) claims++; });
+    await claim.click();
+    await expect(page.getByText(/アカウントが変わりました/)).toBeVisible();
+    expect(claims).toBe(0);
+    await expect(page.locator('.lease-key')).toHaveCount(0);
+    expect((await readRequest(other, id)).lease).toBeNull();
+    await other.close();
   });
 });
 
@@ -482,7 +582,11 @@ test('S05 返却がDBに反映される', async ({ page, request }) => {
 test('S09→S05 停止中のエージェントの再開申請を承認するとDBが再開する', async ({ page, request }) => {
   await openApp(page);
   await page.getByText('緊急停止').first().click();
+  page.once('dialog', d => void d.accept('原因を確認し、対策を実施しました'));
+  const saved = page.waitForResponse(r => r.url().endsWith('/resume-requests') && r.request().method() === 'POST');
   await page.locator('[data-act="resumeReq"]').first().click();
+  expect((await saved).ok()).toBe(true);
+  await openApp(page);
   // ロールを切り替えて読み直しても、再開申請は残る。
   await switchRole(page, 'approver');
   await switchRole(page, 'admin');
@@ -926,6 +1030,69 @@ test.describe('主WebUIの提出・審査・受払の整合性', () => {
     await expect(page.getByText(/試験用の更新競合/)).toBeVisible();
     await expect(page.locator('#toasts[data-unexpected-success]')).toHaveCount(0);
   }
+
+  async function saveWorkshopDraft(page: Page) {
+    const name = await fillWorkshop(page);
+    const created = page.waitForResponse((r) => r.url().endsWith('/api/agents') && r.request().method() === 'POST');
+    await refreshed(page, () => page.getByRole('button', { name: '下書きを保存' }).click());
+    const { id } = await (await created).json();
+    await expect(page.locator('.draft-row').filter({ hasText: name })).toContainText('編集中');
+    expect(await readAgent(page, id)).toMatchObject({ name, status: 'draft' });
+    return { id: id as string, name };
+  }
+
+  test('S03 本人の下書きを再開し、更新・再テスト・提出まで同じIDを使う', async ({ page }) => {
+    const { id, name } = await saveWorkshopDraft(page);
+    await switchTo(page, 'user');
+    await expect(page.locator('.workshop-drafts, [data-act="wzSaveDraft"]')).toHaveCount(0);
+    await expect(page.locator('#view')).not.toContainText(name);
+    await switchTo(page, 'dev');
+    const row = page.locator('.draft-row').filter({ hasText: name });
+    await refreshed(page, () => row.getByRole('button', { name: '編集を再開' }).click());
+    const field = page.locator('[data-in="wz.name"]');
+    await expect(field).toHaveValue(name);
+    await expect(page.locator('[data-in="wz.purpose"]')).toHaveValue(purpose);
+    const renamed = name + ' 編集済み';
+    await field.fill(renamed);
+    const updated = page.waitForRequest((r) => r.url().endsWith('/api/agents/' + id) && r.method() === 'PUT');
+    await refreshed(page, () => page.getByRole('button', { name: '下書きを保存' }).click());
+    expect(Number.isFinite((await updated).postDataJSON().expectedUpdatedAt)).toBe(true);
+    expect(await readAgent(page, id)).toMatchObject({ name: renamed, status: 'draft' });
+    await expect(row).toHaveCount(1);
+    const next = page.locator('#wzb [data-act="wzNext"]');
+    await next.click();
+    await expect(page.locator('[data-in="wz.instr"]')).toHaveValue(instructions);
+    for (let step = 3; step < 6; step++) await next.click();
+    await expect(page.locator('#wzb tbody tr')).toHaveCount(0);
+    await page.locator('[data-act="runTest"]').click();
+    await expect(page.locator('#wzb')).toContainText('提出できます');
+    await next.click();
+    expect(await submitWorkshop(page, renamed)).toBe(id);
+    await expect(row).toHaveCount(0);
+    const result = await page.request.get('/api/agents', { params: { view: 'workshop', q: name } });
+    expect((await result.json()).agents).toHaveLength(1);
+  });
+
+  test('S03 別タブで更新済みの下書きを上書きせず、編集中の入力を残す', async ({ page }) => {
+    const { id, name } = await saveWorkshopDraft(page);
+    await page.locator('[data-act="wzGo"][data-n="2"]').click();
+    const local = name + ' 未保存';
+    await page.locator('[data-in="wz.name"]').fill(local);
+    const other = await page.context().newPage();
+    await openApp(other);
+    await switchTo(other, 'dev');
+    await other.locator('#nav [data-r="lab"]').click();
+    await refreshed(other, () => other.locator(`[data-act="wzOpenDraft"][data-id="${id}"]`).click());
+    const latest = name + ' 最新';
+    await other.locator('[data-in="wz.name"]').fill(latest);
+    await refreshed(other, () => other.getByRole('button', { name: '下書きを保存' }).click());
+    await other.close();
+    await refreshed(page, () => page.getByRole('button', { name: '下書きを保存' }).click());
+    await expect(page.getByText(/下書きが別の画面で更新されました/)).toBeVisible();
+    await expect(page.locator('[data-in="wz.name"]')).toHaveValue(local);
+    await expect(page.locator('.draft-row').filter({ hasText: latest })).toContainText('編集を再開');
+    expect(await readAgent(page, id)).toMatchObject({ name: latest, status: 'draft' });
+  });
 
   test('S03 通常操作でL2を提出し、完了画面から同じ審査案件を開ける', async ({ page }) => {
     const name = await fillWorkshop(page);

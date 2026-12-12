@@ -17,7 +17,9 @@ function assertAuditRole(role: Role): void {
 }
 
 function csvCell(value: unknown): string {
-  const text = value == null ? '' : String(value);
+  const raw = value == null ? '' : String(value);
+  // 表計算ソフトに先頭の数式を解釈させない。無加工のデータはJSONで取得できる。
+  const text = /^[\s\p{Cc}]*[=+@-]/u.test(raw) ? "'" + raw : raw;
   return `"${text.replaceAll('"', '""')}"`;
 }
 
@@ -77,6 +79,10 @@ export async function registerAuditRoutes(app: FastifyInstance, deps: AppDeps): 
       `select seq, at, actor_name, actor_role, action, target_type, target_id, detail, prev_hash, hash
          from audit_logs order by seq asc`,
     );
+    if ((request.query as { format?: string }).format === 'json') {
+      reply.header('content-disposition', `attachment; filename="agenthub-audit-${new Date().toISOString().slice(0, 10)}.json"`);
+      return reply.type('application/json').send(rows.rows);
+    }
     const lines = ['seq,at,actor_name,actor_role,action,target_type,target_id,detail,prev_hash,hash'];
     for (const r of rows.rows) {
       lines.push(

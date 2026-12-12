@@ -20,6 +20,8 @@ export function fmtDateTime(value: string | null | undefined): string {
 
 export function fmtDate(value: string | null | undefined): string {
   if (!value) return '—';
+  // 利用期間は日本の暦日。ブラウザのタイムゾーンに合わせて日をずらさない。
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.replaceAll('-', '/');
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -70,9 +72,8 @@ export function pct(value: number, total: number): number {
 }
 
 export function todayISO(offsetDays = 0): string {
-  const date = new Date(Date.now() + offsetDays * 86400000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const jst = new Date(Date.now() + offsetDays * 86400000 + 9 * 3600000);
+  return jst.toISOString().slice(0, 10);
 }
 
 export function initials(name: string): string {
@@ -85,6 +86,9 @@ export const ACTION_LABEL: Record<string, string> = {
   'agent.submitted': '提出',
   'agent.published': '公開',
   'agent.suspended': '緊急停止',
+  'agent.resume_requested': '再開申請',
+  'agent.resume_reviewed': '再開の一次承認',
+  'agent.resume_rejected': '再開申請の却下',
   'agent.resumed': '再開',
   'agent.retired': '廃止',
   'review.approved': '審査承認',
@@ -94,6 +98,7 @@ export const ACTION_LABEL: Record<string, string> = {
   'request.created': '利用申請',
   'request.approved': '申請承認',
   'request.rejected': '申請却下',
+  'request.withdrawn': '申請取り下げ',
   'lease.issued': '鍵の発行',
   'lease.returned': '返却',
   'lease.revoked': '鍵の失効',

@@ -171,7 +171,7 @@ export type UsageStatus = (typeof USAGE_STATUSES)[number];
 
 export const USAGE_STATUS_LABEL: Record<UsageStatus, string> = {
   pending: '承認待ち',
-  approved: '貸出中',
+  approved: '承認済み',
   rejected: '却下',
   returned: '返却済み',
   cancelled: '取消',
@@ -597,6 +597,8 @@ export interface AuditEvent {
   prevHash: string;
 }
 
+export type ClaimState = 'ready' | 'scheduled' | 'expired' | 'unavailable' | 'issued' | null;
+
 export interface UsageRequestView {
   id: string;
   requestNo: string;
@@ -606,6 +608,10 @@ export interface UsageRequestView {
   riskLevel: RiskLevel;
   requesterName: string;
   isRequester: boolean;
+  isSelfDecision: boolean;
+  canClaim: boolean;
+  claimState: ClaimState;
+  cancellationReason: 'withdrawn' | 'stopped' | null;
   department: string;
   purpose: string;
   periodStart: string;

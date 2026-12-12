@@ -1,5 +1,6 @@
 import { STEP_LABEL, type AuditEvent, type DashboardView, type RiskLevel, type Role, type ReviewStepKey, type SessionUser } from '@agenthub/shared';
 import type { DbPool } from '../db';
+import { currentSubject } from '../identity';
 import { expireLeases } from './requests';
 
 function iso(value: Date | string | null | undefined): string | null {
@@ -14,6 +15,8 @@ function canActOnStep(role: Role, stepKey: ReviewStepKey, assigneeRole: string, 
 
 export async function getDashboard(pool: DbPool, user: SessionUser): Promise<DashboardView> {
   await expireLeases(pool);
+  const viewer = [user.role, user.id, currentSubject()];
+  const ownRequest = 'r.requester_id = $2 and (r.requester_subject is null or r.requester_subject = $3)';
   const [countsResult, levelsResult, reviewsResult, requestsResult, leasesResult, eventsResult, suspendedResult] = await Promise.all([
     pool.query(
       `select
@@ -36,16 +39,16 @@ export async function getDashboard(pool: DbPool, user: SessionUser): Promise<Das
       [user.role],
     ),
     pool.query(
-      `select count(*)::int as count from usage_requests
-        where status = 'pending' and ($1 in ('admin','approver') or requester_id = $2)`,
-      [user.role, user.id],
+      `select count(*)::int as count from usage_requests r
+        where r.status = 'pending' and ($1 in ('admin','approver') or (${ownRequest}))`,
+      viewer,
     ),
     pool.query(
       `select count(*)::int as count from leases l
          left join usage_requests r on r.id = l.request_id
         where l.status = 'active' and l.expires_at > now()
-          and ($1 in ('admin','approver','auditor','security') or r.requester_id = $2)`,
-      [user.role, user.id],
+          and ($1 in ('admin','approver','auditor','security') or (${ownRequest}))`,
+      viewer,
     ),
     pool.query(
       `select seq, at, actor_name, actor_role, action, target_type, target_id, detail, hash, prev_hash
@@ -71,9 +74,9 @@ export async function getDashboard(pool: DbPool, user: SessionUser): Promise<Das
     `select l.*, a.name as agent_name from leases l join agents a on a.id = l.agent_id
       where l.status = 'active' and l.expires_at > now() and l.expires_at < now() + interval '3 days'
         and ($1 in ('admin','approver','auditor','security') or exists (
-          select 1 from usage_requests r where r.id = l.request_id and r.requester_id = $2))
+          select 1 from usage_requests r where r.id = l.request_id and ${ownRequest}))
       order by l.expires_at limit 10`,
-    [user.role, user.id],
+    viewer,
   );
 
   const alerts: DashboardView['alerts'] = [];

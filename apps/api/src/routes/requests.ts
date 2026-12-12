@@ -3,6 +3,7 @@ import { usageDecisionSchema, usageRequestSchema, type UsageStatus } from '@agen
 import type { AppDeps } from '../app';
 import { requireUser } from '../auth';
 import {
+  claimUsageRequest,
   createUsageRequest,
   decideUsageRequest,
   expireLeases,
@@ -10,6 +11,7 @@ import {
   listUsageRequests,
   returnLease,
   revokeLease,
+  withdrawUsageRequest,
 } from '../domain/requests';
 import { z } from 'zod';
 
@@ -36,6 +38,18 @@ export async function registerRequestRoutes(app: FastifyInstance, deps: AppDeps)
     const body = usageDecisionSchema.parse(request.body);
     const result = await decideUsageRequest(deps.pool, user, id, body.decision, body.comment);
     return result;
+  });
+
+  app.post('/api/usage-requests/:id/claim', async (request) => {
+    const user = requireUser(request);
+    const { id } = request.params as { id: string };
+    return claimUsageRequest(deps.pool, user, id);
+  });
+
+  app.post('/api/usage-requests/:id/withdraw', async (request) => {
+    const user = requireUser(request);
+    const { id } = request.params as { id: string };
+    return withdrawUsageRequest(deps.pool, user, id);
   });
 
   app.get('/api/leases', async (request) => {

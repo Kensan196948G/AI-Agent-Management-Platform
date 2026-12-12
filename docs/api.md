@@ -39,7 +39,9 @@ Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web 
 | POST | `/api/agents/:id/submit` | 作成した developer | 自動チェック・テスト・承認ルート確定。不合格は400＋details |
 | POST | `/api/agents/:id/reviews/:stepKey/decision` | 段階の担当ロール | `{decision:"approved"\|"rejected", comment}`。差し戻しは理由必須。2名承認では同一ロール不可 |
 | POST | `/api/agents/:id/suspend` | admin, security（全体はadminのみ） | `{scope:"agent"\|"version"\|"all", reason}`。全範囲で起点が公開中・停止中以外なら409。失効件数に期限切れを含めない |
-| POST | `/api/agents/:id/resume` | admin | `{reason}` |
+| GET | `/api/resume-requests` | admin, security, approver | 未決の再開申請、`needsReview` と `canDecide` |
+| POST | `/api/agents/:id/resume-requests` | admin, security | 理由を5〜500文字で入力 |
+| POST | `/api/resume-requests/:id/decision` | L4一次はapprover、最終はadmin | `decision` と `comment`。差し戻し理由は5〜500文字 |
 | POST | `/api/agents/:id/retire` | admin | `{reason}`。有効な貸出鍵は失効する |
 
 エージェント作成/更新のボディ:
@@ -93,21 +95,14 @@ Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web 
 | --- | --- | --- | --- |
 | GET | `/api/usage-requests?status=` | 認証済 | 承認者/管理者/監査/セキュリティは全件、他は自分の分。`isRequester` はログイン本人の申請。承認履歴と `lease.status` を区別し、期限到達時点から expired |
 | POST | `/api/usage-requests` | request権限 | `{agentId, purpose, department, periodStart, periodEnd}`。公開中のみ |
-| POST | `/api/usage-requests/:id/decision` | approver（L2以上はadmin） | `{decision, comment}`。承認時に鍵を一度だけ返す |
+| POST | `/api/usage-requests/:id/decision` | approver（L2以上はadmin） | `{decision, comment}`。決裁のみ。申請者本人は不可 |
+| POST | `/api/usage-requests/:id/withdraw` | 申請者本人 | pendingのみ取り下げてcancelledに変更 |
+| POST | `/api/usage-requests/:id/claim` | 申請者本人 | 承認済みかつ公開中、利用期間内、未受取のときだけ発行 |
 | GET | `/api/leases` | 認証済 | 貸出一覧。有効期限はDB時刻で判定。期限切れは読み取り時に更新。期限切れ鍵の返却・失効は409 |
 | POST | `/api/leases/:id/return` | 申請者 or admin | `{reason}` |
 | POST | `/api/leases/:id/revoke` | admin, security | `{reason}` |
 
-承認レスポンス:
-
-```json
-{
-  "requestId": "...",
-  "status": "approved",
-  "lease": { "leaseNo": "LSE-2026-0001", "keyPrefix": "ahk_ab12cd34ef", "expiresAt": "..." },
-  "plainKey": "ahk_...(このレスポンスでのみ返る)"
-}
-```
+決裁の応答は `{requestId, status}`。受取の応答だけが `{lease, plainKey}` を含む。有効期間は日本時間の開始日から終了日翌日0時の直前まで。画面は `claimState` と `canClaim` を確認し、停止時は未受取の承認も取り消す。
 
 ## ダッシュボード・監査
 
@@ -116,7 +111,7 @@ Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web 
 | GET | `/api/dashboard` | 認証済 | 件数・自分の番・アラート・レベル分布・直近イベント |
 | GET | `/api/audit-logs?page=&pageSize=&targetType=&targetId=` | admin, security, auditor | 監査ログ |
 | GET | `/api/audit-logs/verify` | admin, security, auditor | ハッシュ鎖の検証 |
-| GET | `/api/audit-logs/export` | admin, security, auditor | CSV（UTF-8 BOM） |
+| GET | `/api/audit-logs/export` | admin, security, auditor | 全件CSV（UTF-8 BOM、数式対策済み）。`?format=json` で全件JSON |
 
 ## サンプルUI向けまとめ取得
 

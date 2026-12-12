@@ -61,7 +61,10 @@ export function AuditPage() {
               <Icon name="shield" size={14} /> {verifying ? '検証中...' : '整合性を検証'}
             </button>
             <a className="btn sm" href="/api/audit-logs/export">
-              <Icon name="download" size={14} /> CSV出力
+              <Icon name="download" size={14} /> 全件CSV出力
+            </a>
+            <a className="btn sm" href="/api/audit-logs/export?format=json">
+              <Icon name="download" size={14} /> 全件JSON出力
             </a>
           </>
         }
@@ -155,7 +158,7 @@ export function AuditPage() {
       ) : null}
 
       <div className="note" style={{ marginTop: 10 }}>
-        <Badge tone="slate">読み取り専用</Badge> 監査担当は閲覧とCSV出力のみ行えます（変更はできません）。
+        <Badge tone="slate">読み取り専用</Badge> 監査担当は閲覧とCSV・JSON出力のみ行えます（変更はできません）。
       </div>
     </>
   );

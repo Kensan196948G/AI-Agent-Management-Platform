@@ -3,6 +3,7 @@ import { can } from '@agenthub/shared';
 import type { DbClient, DbPool } from '../db';
 import { withTransaction } from '../db';
 import { writeAudit } from '../audit';
+import { currentSubject } from '../identity';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { newLeaseKey, sha256 } from '../security';
 import type { AgentRow } from './agents';
@@ -21,6 +22,9 @@ async function nextNo(client: { query: (text: string, params?: unknown[]) => Pro
   const result = await client.query(`select nextval($1) as nextval`, [seq]);
   return `${prefix}-${new Date().getFullYear()}-${String(Number(result.rows[0].nextval)).padStart(4, '0')}`;
 }
+
+// DBやAPIプロセスのタイムゾーンに依存せず、ロック待ち後の文開始時刻で判定する。
+const JST_TODAY = `(statement_timestamp() at time zone 'Asia/Tokyo')::date`;
 
 export interface CreateUsageInput {
   agentId: string;
@@ -48,10 +52,12 @@ export async function createUsageRequest(
     const requestNo = await nextNo(client, 'request_no_seq', 'REQ');
     const inserted = await client.query<{ id: string }>(
       `insert into usage_requests
-         (request_no, agent_id, requester_id, requester_name, department, purpose, period_start, period_end, status)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,'pending') returning id`,
-      [requestNo, agent.id, user.id, user.name, input.department, input.purpose, input.periodStart, input.periodEnd],
+         (request_no, agent_id, requester_id, requester_name, department, purpose, period_start, period_end, status, requester_subject)
+       select $1,$2,$3,$4,$5,$6,$7::date,$8::date,'pending',$9
+        where $8::date >= ${JST_TODAY} returning id`,
+      [requestNo, agent.id, user.id, user.name, input.department, input.purpose, input.periodStart, input.periodEnd, currentSubject()],
     );
+    if (!inserted.rowCount) throw badRequest('利用期間の終了日が過去です');
     await writeAudit(client, {
       actorId: user.id, actorName: user.name, actorRole: user.role,
       action: 'request.created', targetType: 'usage_request', targetId: inserted.rows[0].id,
@@ -66,11 +72,36 @@ export function seesAllRequests(role: SessionUser['role']): boolean {
   return ['admin', 'approver', 'auditor', 'security'].includes(role);
 }
 
+interface RequestOwner {
+  requester_id: string | null;
+  requester_subject: string | null;
+}
+
+// 旧データはアカウントで照合。個人識別子がある場合は両方の一致を必須とする。
+export function isRequester(row: RequestOwner, user: SessionUser): boolean {
+  return row.requester_id === user.id && (row.requester_subject === null || row.requester_subject === currentSubject());
+}
+
+export function isSelfDecision(row: RequestOwner, user: SessionUser): boolean {
+  return row.requester_id === user.id || (row.requester_subject !== null && row.requester_subject === currentSubject());
+}
+
 // 一覧を開いた順序にかかわらず、期限を過ぎた鍵を有効と表示しない。
 const LEASE_STATUS = `case when l.status='active' and l.expires_at <= now() then 'expired' else l.status end`;
 
+// r=利用申請、a=対象エージェント、l=発行履歴（失効済み・返却済み・旧方式を含む）。
+// 一覧・主画面・発行処理で同じ条件を用い、申請者本人かどうかは別途判定する。
+export const CLAIM_STATE_SQL = `case
+  when l.id is not null then 'issued'
+  when r.status <> 'approved' then null
+  when a.status <> 'published' or r.approver_id is null or r.approver_id = r.requester_id then 'unavailable'
+  when r.period_end < ${JST_TODAY} then 'expired'
+  when r.period_start > ${JST_TODAY} then 'scheduled'
+  else 'ready' end`;
+
 const REQUEST_SELECT = `
   select r.*, a.name as agent_name, a.agent_id as agent_code, a.risk_level,
+         ${CLAIM_STATE_SQL} as claim_state,
          l.id as lease_id, l.lease_no, l.key_prefix, l.issued_at, l.expires_at, ${LEASE_STATUS} as lease_status
     from usage_requests r
     join agents a on a.id = r.agent_id
@@ -85,10 +116,9 @@ export async function listUsageRequests(pool: DbPool, user: SessionUser, status?
     params.push(status);
     conditions.push(`r.status = $${params.length}`);
   }
-  // 申請者本人・承認者・管理者・監査は全件、それ以外は自分の申請のみ。
   if (!seesAllRequests(user.role)) {
-    params.push(user.id);
-    conditions.push(`r.requester_id = $${params.length}`);
+    params.push(user.id, currentSubject());
+    conditions.push(`r.requester_id = $${params.length - 1} and (r.requester_subject is null or r.requester_subject = $${params.length})`);
   }
   const sql = `${REQUEST_SELECT} ${conditions.length ? `where ${conditions.join(' and ')}` : ''} order by r.created_at desc limit 200`;
   const rows = await pool.query(sql, params);
@@ -100,7 +130,11 @@ export async function listUsageRequests(pool: DbPool, user: SessionUser, status?
     agentName: r.agent_name,
     riskLevel: r.risk_level as RiskLevel,
     requesterName: r.requester_name,
-    isRequester: r.requester_id === user.id,
+    isRequester: isRequester(r, user),
+    isSelfDecision: isSelfDecision(r, user),
+    canClaim: isRequester(r, user) && r.claim_state === 'ready',
+    claimState: r.claim_state,
+    cancellationReason: r.status === 'cancelled' ? (r.approver_id ? 'stopped' : 'withdrawn') : null,
     department: r.department,
     purpose: r.purpose,
     periodStart: dateOnly(r.period_start),
@@ -127,10 +161,23 @@ export async function listUsageRequests(pool: DbPool, user: SessionUser, status?
 
 export interface DecisionOutcome {
   requestId: string;
-  status: UsageStatus;
-  lease: LeaseView | null;
-  /** 発行時に一度だけ返す平文キー。DBにはハッシュのみ保存する。 */
-  plainKey: string | null;
+  status: 'approved' | 'rejected';
+}
+
+/** 停止・廃止と同じくエージェントを先にロックしてから申請を更新する。 */
+async function lockUsageRequest(client: DbClient, requestId: string) {
+  const agent = await client.query<Pick<AgentRow, 'id' | 'name' | 'status' | 'risk_level'>>(
+    `select a.id, a.name, a.status, a.risk_level from agents a
+       join usage_requests r on r.agent_id=a.id where r.id=$1 for share of a`,
+    [requestId],
+  );
+  if (!agent.rows[0]) throw notFound('利用申請が見つかりません');
+  const request = await client.query(
+    'select * from usage_requests where id=$1 and agent_id=$2 for update',
+    [requestId, agent.rows[0].id],
+  );
+  if (!request.rows[0]) throw notFound('利用申請が見つかりません');
+  return { agent: agent.rows[0], request: request.rows[0] };
 }
 
 export async function decideUsageRequest(
@@ -141,72 +188,107 @@ export async function decideUsageRequest(
   comment: string,
 ): Promise<DecisionOutcome> {
   return withTransaction(pool, async (client) => {
-    const result = await client.query(
-      `select r.*, a.name as agent_name, a.risk_level, a.status as agent_status
-         from usage_requests r join agents a on a.id = r.agent_id
-        where r.id = $1
-          for update of r
-          for share of a`, // エージェント行もロックし、緊急停止と鍵の発行を直列化する
-      [requestId],
-    );
-    const request = result.rows[0];
-    if (!request) throw notFound('利用申請が見つかりません');
-    if (request.status !== 'pending') throw conflict('承認待ちの申請ではありません');
-
-    const isAdmin = user.role === 'admin';
-    const isApprover = user.role === 'approver';
-    const level = Number(request.risk_level);
-    if (level >= 2 && !isAdmin) throw forbidden('L2以上のエージェントの利用申請は基盤管理者だけが承認できます');
-    if (!isAdmin && !isApprover) throw forbidden('利用申請を承認できるのは承認者または基盤管理者です');
-
-    if (decision === 'rejected') {
-      await client.query(
-        `update usage_requests set status='rejected', approver_id=$1, approver_name=$2, comment=$3, decided_at=now() where id=$4`,
-        [user.id, user.name, comment, requestId],
-      );
-      await writeAudit(client, {
-        actorId: user.id, actorName: user.name, actorRole: user.role,
-        action: 'request.rejected', targetType: 'usage_request', targetId: requestId,
-        detail: { requestNo: request.request_no, comment },
-      });
-      return { requestId, status: 'rejected', lease: null, plainKey: null };
+    const { agent, request } = await lockUsageRequest(client, requestId);
+    if (isSelfDecision(request, user)) throw forbidden('自分の利用申請は承認・却下できません');
+    if (user.role !== 'admin') {
+      if (user.role !== 'approver') throw forbidden('利用申請を判断できるのは承認者または基盤管理者です');
+      if (agent.risk_level >= 2) throw forbidden('L2以上の利用申請を判断できるのは基盤管理者だけです');
     }
+    if (request.status !== 'pending') throw conflict('承認待ちの申請ではありません');
+    if (decision === 'approved' && agent.status !== 'published') {
+      throw conflict('停止中または公開終了のエージェントは承認できません');
+    }
+    const updated = await client.query(
+      `update usage_requests set status=$1, approver_id=$2, approver_name=$3, comment=$4, decided_at=statement_timestamp()
+        where id=$5 and ($1 = 'rejected' or period_end >= ${JST_TODAY})`,
+      [decision, user.id, user.name, comment, requestId],
+    );
+    if (!updated.rowCount) throw badRequest('利用期間の終了日が過去です');
+    await writeAudit(client, {
+      actorId: user.id, actorName: user.name, actorRole: user.role,
+      action: decision === 'approved' ? 'request.approved' : 'request.rejected',
+      targetType: 'usage_request', targetId: requestId,
+      detail: { requestNo: request.request_no, comment },
+    });
+    return { requestId, status: decision };
+  });
+}
 
-    if (request.agent_status !== 'published') throw conflict('停止中または公開終了のエージェントには貸出できません');
+export async function withdrawUsageRequest(
+  pool: DbPool,
+  user: SessionUser,
+  requestId: string,
+): Promise<{ requestId: string; status: 'cancelled' }> {
+  return withTransaction(pool, async (client) => {
+    const { request } = await lockUsageRequest(client, requestId);
+    if (!isRequester(request, user)) throw forbidden('取り下げできるのは申請者本人だけです');
+    if (request.status !== 'pending') throw conflict('承認待ちの申請だけ取り下げできます');
+    await client.query(`update usage_requests set status='cancelled' where id=$1`, [requestId]);
+    await writeAudit(client, {
+      actorId: user.id, actorName: user.name, actorRole: user.role,
+      action: 'request.withdrawn', targetType: 'usage_request', targetId: requestId,
+      detail: { requestNo: request.request_no },
+    });
+    return { requestId, status: 'cancelled' };
+  });
+}
+
+/** 停止・廃止のトランザクション内で対象行をロックした後に呼ぶ。再開しても発行権を復活させない。 */
+export async function cancelUnclaimedRequests(client: DbClient, agentIds: string[]): Promise<number> {
+  const result = await client.query(
+    `update usage_requests r set status='cancelled'
+      where r.agent_id = any($1::uuid[]) and r.status='approved'
+        and not exists (select 1 from leases l where l.request_id=r.id)`,
+    [agentIds],
+  );
+  return result.rowCount ?? 0;
+}
+
+/** 平文は申請者の初回受取応答だけに含める。 */
+export async function claimUsageRequest(
+  pool: DbPool,
+  user: SessionUser,
+  requestId: string,
+): Promise<{ plainKey: string; lease: LeaseView }> {
+  return withTransaction(pool, async (client) => {
+    const { agent, request } = await lockUsageRequest(client, requestId);
+    if (!isRequester(request, user)) throw forbidden('鍵を受け取れるのは申請者本人だけです');
+    if (request.status !== 'approved') throw conflict('承認済みの申請だけ鍵を受け取れます');
+
+    // 行ロック取得後の別の文で、同時に先行した受取が作った貸出も確認する。
+    // 終了日当日を丸一日含め、翌日の日本時間00:00ちょうどから無効とする。
     const plainKey = newLeaseKey();
     const leaseNo = await nextNo(client, 'lease_no_seq', 'LSE');
-    const expiresAt = new Date(`${dateOnly(request.period_end)}T23:59:59+09:00`);
-    if (expiresAt.getTime() <= Date.now()) throw badRequest('利用期間の終了日が過去です');
-
-    const lease = await client.query<{ id: string }>(
-      `insert into leases (lease_no, agent_id, request_id, department, key_hash, key_prefix, expires_at, status)
-       values ($1,$2,$3,$4,$5,$6,$7,'active') returning id`,
-      [leaseNo, request.agent_id, requestId, request.department, sha256(plainKey), plainKey.slice(0, 12), expiresAt.toISOString()],
+    const lease = await client.query<{ id: string; issued_at: Date; expires_at: Date }>(
+      `insert into leases (lease_no, agent_id, request_id, department, key_hash, key_prefix, issued_at, expires_at, status)
+       select $1, a.id, r.id, r.department, $2, $3, statement_timestamp(),
+              (r.period_end + 1)::timestamp at time zone 'Asia/Tokyo', 'active'
+         from usage_requests r join agents a on a.id=r.agent_id
+         left join leases l on l.request_id=r.id
+        where r.id=$4 and (${CLAIM_STATE_SQL})='ready'
+       returning id, issued_at, expires_at`,
+      [leaseNo, sha256(plainKey), plainKey.slice(0, 12), requestId],
     );
-    await client.query(
-      `update usage_requests set status='approved', approver_id=$1, approver_name=$2, comment=$3, decided_at=now() where id=$4`,
-      [user.id, user.name, comment, requestId],
-    );
+    const issued = lease.rows[0];
+    if (!issued) throw conflict('発行済み、利用期間外、または利用できない申請です');
     await writeAudit(client, {
       actorId: user.id, actorName: user.name, actorRole: user.role,
       action: 'lease.issued', targetType: 'usage_request', targetId: requestId,
-      detail: { requestNo: request.request_no, leaseNo, agentId: request.agent_id, expiresAt: expiresAt.toISOString(), keyPrefix: plainKey.slice(0, 12) },
+      detail: { requestNo: request.request_no, leaseNo, agentId: agent.id, expiresAt: issued.expires_at.toISOString() },
     });
     return {
-      requestId,
-      status: 'approved',
+      plainKey,
       lease: {
-        id: lease.rows[0].id,
+        id: issued.id,
         leaseNo,
-        agentId: request.agent_id,
-        agentName: request.agent_name,
+        agentId: agent.id,
+        agentName: agent.name,
         department: request.department,
         keyPrefix: plainKey.slice(0, 12),
-        issuedAt: new Date().toISOString(),
-        expiresAt: expiresAt.toISOString(),
+        issuedAt: issued.issued_at.toISOString(),
+        expiresAt: issued.expires_at.toISOString(),
         status: 'active',
       },
-      plainKey,
     };
   });
 }
@@ -226,13 +308,14 @@ async function finishLease(client: DbClient, leaseId: string, action: 'returned'
 export async function returnLease(pool: DbPool, user: SessionUser, leaseId: string, reason: string): Promise<void> {
   const returned = await withTransaction(pool, async (client) => {
     const result = await client.query(
-      `select l.*, r.requester_id from leases l left join usage_requests r on r.id = l.request_id where l.id = $1 for update of l`,
+      `select l.*, r.requester_id, r.requester_subject from leases l
+         left join usage_requests r on r.id = l.request_id where l.id = $1 for update of l`,
       [leaseId],
     );
     const lease = result.rows[0];
     if (!lease) throw notFound('貸出が見つかりません');
     if (lease.status !== 'active') throw conflict('有効な貸出ではありません');
-    if (user.role !== 'admin' && lease.requester_id !== user.id) throw forbidden('返却できるのは申請者または基盤管理者です');
+    if (user.role !== 'admin' && !isRequester(lease, user)) throw forbidden('返却できるのは申請者または基盤管理者です');
     if (!(await finishLease(client, leaseId, 'returned'))) return false;
     if (lease.request_id) {
       await client.query(`update usage_requests set status='returned', returned_at=now() where id=$1`, [lease.request_id]);
@@ -269,8 +352,8 @@ export async function listLeases(pool: DbPool, user: SessionUser): Promise<Lease
   const params: unknown[] = [];
   let where = '';
   if (!seesAllRequests(user.role)) {
-    params.push(user.id);
-    where = `where r.requester_id = $1`;
+    params.push(user.id, currentSubject());
+    where = `where r.requester_id = $1 and (r.requester_subject is null or r.requester_subject = $2)`;
   }
   const result = await pool.query(
     `select l.*, a.name as agent_name, ${LEASE_STATUS} as lease_status

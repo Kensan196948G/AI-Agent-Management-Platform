@@ -109,11 +109,24 @@ export interface SuspendResponse {
   };
 }
 
+export interface ResumeRequest {
+  id: string;
+  agentId: string;
+  agentName: string;
+  reason: string;
+  requestedBy: string;
+  needsReview: boolean;
+  canDecide: boolean;
+}
+
 export interface UsageDecisionResponse {
   requestId: string;
-  status: string;
-  lease: LeaseView | null;
-  plainKey: string | null;
+  status: 'approved' | 'rejected';
+}
+
+export interface UsageClaimResponse {
+  lease: LeaseView;
+  plainKey: string;
 }
 
 export interface AuditLogsResponse {
@@ -149,7 +162,10 @@ export const api = {
     post<DecisionResponse>(`/api/agents/${id}/reviews/${stepKey}/decision`, { decision, comment }),
   suspend: (id: string, scope: 'agent' | 'version' | 'all', reason: string) =>
     post<SuspendResponse>(`/api/agents/${id}/suspend`, { scope, reason }),
-  resume: (id: string, reason: string) => post<{ ok: boolean }>(`/api/agents/${id}/resume`, { reason }),
+  requestResume: (id: string, reason: string) => post<{ id: string }>(`/api/agents/${id}/resume-requests`, { reason }),
+  resumeRequests: () => request<{ requests: ResumeRequest[] }>('/api/resume-requests'),
+  decideResume: (id: string, decision: 'approved' | 'rejected', comment: string) =>
+    post<{ status: 'approved' | 'reviewed' | 'rejected' }>(`/api/resume-requests/${id}/decision`, { decision, comment }),
 
   usageRequests: (status?: UsageStatus) =>
     request<{ requests: UsageRequestView[] }>(`/api/usage-requests${status ? `?status=${status}` : ''}`),
@@ -157,6 +173,9 @@ export const api = {
     post<{ id: string; requestNo: string }>('/api/usage-requests', input),
   decideUsage: (id: string, decision: 'approved' | 'rejected', comment: string) =>
     post<UsageDecisionResponse>(`/api/usage-requests/${id}/decision`, { decision, comment }),
+  withdrawUsage: (id: string) =>
+    post<{ requestId: string; status: 'cancelled' }>(`/api/usage-requests/${id}/withdraw`),
+  claimUsage: (id: string) => post<UsageClaimResponse>(`/api/usage-requests/${id}/claim`),
   leases: () => request<{ leases: LeaseView[] }>('/api/leases'),
   returnLease: (id: string, reason: string) => post<{ ok: boolean }>(`/api/leases/${id}/return`, { reason }),
   revokeLease: (id: string, reason: string) => post<{ ok: boolean }>(`/api/leases/${id}/revoke`, { reason }),

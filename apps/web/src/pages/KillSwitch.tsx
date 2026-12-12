@@ -6,6 +6,7 @@ import { useFetch } from '../hooks';
 import { fmtDateTime } from '../format';
 import { Badge, EmptyState, ErrorState, Field, LevelBadge, LoadingBlock, Modal, PageHead, StatusBadge } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { ResumeRequests, useResumeRequests } from '../components/ResumeRequests';
 import { useToast } from '../toast';
 
 export function KillSwitchPage() {
@@ -18,6 +19,12 @@ export function KillSwitchPage() {
   const [suspendTarget, setSuspendTarget] = useState<AgentSummary | null>(null);
   const [resumeTarget, setResumeTarget] = useState<AgentSummary | null>(null);
   const [result, setResult] = useState<SuspendResponse['result'] | null>(null);
+  // 再開申請の一覧が取得できなくても緊急停止は利用できるよう、読み込みを分ける。
+  const resumes = useResumeRequests();
+  const refresh = () => {
+    reload();
+    resumes.reload();
+  };
 
   const activeCount = useMemo(() => {
     const map = new Map<string, number>();
@@ -43,7 +50,7 @@ export function KillSwitchPage() {
         title="緊急停止"
         description="異常を検知したとき、1体・同一版・全体の3段階で停止できます。停止すると有効な鍵は即時に失効します。"
         actions={
-          <button type="button" className="btn sm" onClick={reload}>
+          <button type="button" className="btn sm" onClick={refresh}>
             <Icon name="refresh" size={14} /> 更新
           </button>
         }
@@ -55,6 +62,8 @@ export function KillSwitchPage() {
           MVPには実行基盤がないため、「実行中ジョブの中断」は実測0件として記録します。鍵の失効・関所での遮断・監査ログの保全は実際に動作します。
         </span>
       </div>
+
+      <ResumeRequests state={resumes} onDecision={reload} />
 
       {agents.length === 0 ? (
         <EmptyState icon="stop" title="公開中・停止中のエージェントがありません" description="公開されたエージェントがここに表示されます。" />
@@ -98,13 +107,11 @@ export function KillSwitchPage() {
                               <Icon name="stop" size={13} /> 停止
                             </button>
                           ) : null}
-                          {agent.status === 'suspended' && user.role === 'admin' ? (
-                            <button type="button" className="btn sm" onClick={() => setResumeTarget(agent)}>
-                              再開
-                            </button>
-                          ) : null}
-                          {agent.status === 'suspended' && user.role !== 'admin' ? (
-                            <span className="small muted">再開は基盤管理者のみ</span>
+                          {agent.status === 'suspended' ? (
+                            resumes.data?.requests.some((request) => request.agentId === agent.id) ?
+                              <Badge tone="amber">再開申請中</Badge> :
+                              <button type="button" className="btn sm" disabled={!resumes.data || resumes.loading || loading}
+                                onClick={() => setResumeTarget(agent)}>再開を申請</button>
                           ) : null}
                         </div>
                       </td>
@@ -127,7 +134,7 @@ export function KillSwitchPage() {
             setSuspendTarget(null);
             setResult(outcome);
             push('ok', '停止しました。有効な鍵を失効させました');
-            reload();
+            refresh();
           }}
         />
       ) : null}
@@ -138,8 +145,8 @@ export function KillSwitchPage() {
           onClose={() => setResumeTarget(null)}
           onDone={() => {
             setResumeTarget(null);
-            push('ok', '再開しました');
-            reload();
+            push('ok', '再開を申請しました。最終承認まで停止中です');
+            resumes.reload();
           }}
         />
       ) : null}
@@ -228,7 +235,7 @@ function SuspendModal({
   return (
     <Modal
       title="緊急停止"
-      onClose={onClose}
+      onClose={() => { if (!busy) onClose(); }}
       footer={
         <>
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
@@ -259,7 +266,7 @@ function SuspendModal({
       </Field>
       <div className="alert warn">
         <Icon name="alert" size={15} />
-        <span>停止すると、このエージェントの有効な鍵はすべて失効し、新しい利用申請も拒否されます。</span>
+        <span>停止対象の鍵は失効し、承認済みで未受取の申請は取り消されます。停止中は新たな利用申請もできません。</span>
       </div>
     </Modal>
   );
@@ -277,7 +284,11 @@ function ResumeModal({ agent, onClose, onDone }: { agent: AgentSummary; onClose:
     }
     setBusy(true);
     try {
-      await api.resume(agent.id, reason.trim());
+      const result = await api.requestResume(agent.id, reason.trim());
+      if (!result.id) {
+        setError('申請結果を確認できません。閉じて一覧を更新してください。');
+        return;
+      }
       onDone();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '通信に失敗しました');
@@ -288,21 +299,23 @@ function ResumeModal({ agent, onClose, onDone }: { agent: AgentSummary; onClose:
 
   return (
     <Modal
-      title="再開"
-      onClose={onClose}
+      title="再開を申請"
+      onClose={() => { if (!busy) onClose(); }}
       footer={
         <>
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             キャンセル
           </button>
           <button type="button" className="btn primary" onClick={submit} disabled={busy}>
-            {busy ? '処理中...' : '再開する'}
+            {busy ? '処理中...' : '再開を申請'}
           </button>
         </>
       }
     >
       <p>
-        <b>{agent.name}</b> を公開状態に戻します。原因の確認と再発防止策が済んでいることを確認してください。
+        <b>{agent.name}</b> の再開を申請します。原因確認と再発防止策を記入してください。
+        {agent.riskLevel === 4 ? 'L4は承認者の一次承認と、別の担当者による基盤管理者の最終承認が必要です。'
+          : '基盤管理者の最終承認後に公開を再開します。'}
       </p>
       <Field label="再開理由" htmlFor="resume-reason" required error={error} hint="5文字以上。監査ログに記録されます。">
         <textarea id="resume-reason" className="textarea" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} />
