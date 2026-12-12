@@ -4,6 +4,7 @@ import { loginSchema, type SessionUser } from '@agenthub/shared';
 import type { AppDeps } from '../app';
 import { withTransaction } from '../db';
 import { writeAudit } from '../audit';
+import { roleAllowed } from '../identity';
 import { unauthorized } from '../errors';
 import { verifyPin } from '../security';
 import { SESSION_COOKIE, clearSessionCookie, createSession, destroySession, requireUser, setSessionCookie } from '../auth';
@@ -40,7 +41,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: AppDeps): P
       hint: production
         ? 'PINは管理者から配布されたものを使用してください'
         : 'デモ用PINはログイン画面の案内を参照してください（架空の利用者・架空のデータ）',
-      users: result.rows.map((u) => ({ login: u.login, name: u.name, role: u.role, department: u.department })),
+      users: result.rows.filter(u => roleAllowed(u.role)).map((u) => ({ login: u.login, name: u.name, role: u.role, department: u.department })),
     };
   });
 
@@ -62,7 +63,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: AppDeps): P
       const result = await deps.pool.query<UserRow>(`select * from app_users where login = $1`, [body.login]);
       const row = result.rows[0];
       const ok = row ? await verifyPin(body.pin, row.password_salt, row.password_hash) : false;
-      if (!row || !ok) {
+      if (!row || !ok || !roleAllowed(row.role)) {
         await withTransaction(deps.pool, (client) =>
           writeAudit(client, {
             actorId: null,

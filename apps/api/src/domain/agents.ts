@@ -32,6 +32,8 @@ import {
 } from '@agenthub/shared';
 import type { DbClient, DbPool } from '../db';
 import { withTransaction } from '../db';
+import { currentSubject } from '../identity';
+import { cancelUnclaimedRequests } from './requests';
 import { writeAudit } from '../audit';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { canonicalJson } from '../security';
@@ -465,10 +467,11 @@ async function replaceRelations(client: DbClient, agentId: string, input: AgentD
   }
 }
 
-export async function updateAgent(pool: DbPool, user: SessionUser, id: string, input: AgentDraftInput): Promise<void> {
+export async function updateAgent(pool: DbPool, user: SessionUser, id: string, input: AgentDraftInput, expectedUpdatedAt?: number): Promise<void> {
   await withTransaction(pool, async (client) => {
     const agent = await lockAgent(client, id);
     if (!can(user.role, 'create') || agent.created_by !== user.id) throw forbidden('自分が作成した下書きだけを編集できます');
+    if (expectedUpdatedAt !== undefined && agent.updated_at.getTime() !== expectedUpdatedAt) throw conflict('下書きが別の画面で更新されました。再読込して確認してください');
     if (agent.status !== 'draft' && agent.status !== 'rejected') throw conflict('下書きまたは差し戻し状態のときだけ編集できます');
     const masters = await validateMasters(client, input);
     const level = computeRiskLevel(masters.tools.map((t) => t.level), masters.knowledge.map((k) => k.level));
@@ -841,7 +844,10 @@ export async function suspendAgents(
       await client.query(`update agents set status='suspended', suspended_at=now(), updated_at=now() where id=$1`, [target.id]);
       suspended.push({ id: target.id, name: target.name, code: target.agent_id });
     }
-    const revokedLeases = await revokeAgentLeases(client, suspended.map((s) => s.id));
+    const ids = suspended.map((s) => s.id);
+    const cancelledRequests = await cancelUnclaimedRequests(client, ids);
+    await closeResumeRequests(client, ids);
+    const revokedLeases = await revokeAgentLeases(client, ids);
 
     await writeAudit(client, {
       actorId: user.id, actorName: user.name, actorRole: user.role,
@@ -850,6 +856,7 @@ export async function suspendAgents(
         scope,
         reason,
         suspended: suspended.map((s) => s.code ?? s.name),
+        cancelledRequests,
         revokedLeases,
         gateway: 'blocked',
         runningJobsCancelled: 0,
@@ -866,17 +873,67 @@ export async function suspendAgents(
   });
 }
 
-export async function resumeAgent(pool: DbPool, user: SessionUser, agentId: string, reason: string): Promise<void> {
-  if (user.role !== 'admin') throw forbidden('再開できるのは基盤管理者だけです');
-  await withTransaction(pool, async (client) => {
+async function closeResumeRequests(client: DbClient, ids: string[]) {
+  await client.query("update resume_requests set status='cancelled', decided_at=now() where status='pending' and agent_id=any($1::uuid[])", [ids]);
+}
+
+export async function pendingResumes(pool: DbPool, user: SessionUser) {
+  if (!['security','admin','approver'].includes(user.role)) return [];
+  const { rows } = await pool.query(
+    `select r.*, a.name, a.risk_level, u.name as requester
+     from resume_requests r join agents a on a.id=r.agent_id join app_users u on u.id=r.requested_by
+     where r.status='pending' and a.status='suspended' order by r.created_at desc`);
+  return rows.map(r => {
+    const needsReview = r.risk_level >= 4 && !r.reviewed_by;
+    return { id: r.id, agentId: r.agent_id, agentName: r.name, reason: r.reason, requestedBy: r.requester,
+      createdAt: r.created_at, reviewedAt: r.reviewed_at, needsReview,
+      canDecide: user.role === (needsReview ? 'approver' : 'admin') &&
+        (!r.reviewer_subject || r.reviewer_subject !== currentSubject()) };
+  });
+}
+
+export async function requestResume(pool: DbPool, user: SessionUser, agentId: string, reason: string) {
+  if (!['admin','security'].includes(user.role)) throw forbidden('再開を申請する権限がありません');
+  if (reason.trim().length < 5) throw badRequest('再開理由は5文字以上で記入してください');
+  return withTransaction(pool, async client => {
     const agent = await lockAgent(client, agentId);
     if (agent.status !== 'suspended') throw conflict('停止中のエージェントではありません');
-    await client.query(`update agents set status='published', suspended_at=null, updated_at=now() where id=$1`, [agentId]);
-    await writeAudit(client, {
-      actorId: user.id, actorName: user.name, actorRole: user.role,
-      action: 'agent.resumed', targetType: 'agent', targetId: agentId,
-      detail: { reason, version: agent.version },
-    });
+    const result = await client.query(
+      `insert into resume_requests(agent_id,requested_by,reason) values($1,$2,$3)
+       on conflict do nothing returning id`, [agentId, user.id, reason.trim()]);
+    if (!result.rowCount) throw conflict('再開申請はすでに審査中です');
+    const id = result.rows[0].id;
+    await writeAudit(client, { actorId: user.id, actorName: user.name, actorRole: user.role,
+      action: 'agent.resume_requested', targetType: 'agent', targetId: agentId, detail: { requestId: id, reason } });
+    return { id };
+  });
+}
+
+export async function decideResume(pool: DbPool, user: SessionUser, id: string, decision: 'approved'|'rejected', comment: string) {
+  if (!['admin','approver'].includes(user.role)) throw forbidden('再開の判断権限がありません');
+  if (comment.length > 500 || (decision === 'rejected' && comment.trim().length < 5)) throw badRequest('差し戻し理由は5〜500文字で記入してください');
+  return withTransaction(pool, async client => {
+    const lookup = await client.query('select agent_id from resume_requests where id=$1', [id]);
+    if (!lookup.rowCount) throw notFound('再開申請が見つかりません');
+    const agentId = lookup.rows[0].agent_id;
+    const agent = await lockAgent(client, agentId);
+    const r = (await client.query('select * from resume_requests where id=$1 for update', [id])).rows[0];
+    if (agent.status !== 'suspended' || r.status !== 'pending') throw conflict('再開申請は審査中ではありません');
+    const first = agent.risk_level >= 4 && !r.reviewed_by;
+    if (user.role !== (first ? 'approver' : 'admin') || (r.reviewer_subject && r.reviewer_subject === currentSubject())) {
+      throw forbidden('担当する段階の別の承認者が必要です');
+    }
+    const status = first && decision === 'approved' ? 'reviewed' : decision;
+    if (status === 'reviewed') {
+      await client.query('update resume_requests set reviewed_by=$2, reviewed_at=now(), reviewer_subject=$3 where id=$1', [id,user.id,currentSubject()]);
+    } else {
+      await client.query('update resume_requests set decided_by=$2, decided_at=now(), status=$3, comment=$4 where id=$1', [id,user.id,status,comment]);
+      if (status === 'approved') await client.query("update agents set status='published', suspended_at=null, updated_at=now() where id=$1", [agentId]);
+    }
+    await writeAudit(client, { actorId: user.id, actorName: user.name, actorRole: user.role,
+      action: status === 'approved' ? 'agent.resumed' : status === 'rejected' ? 'agent.resume_rejected' : 'agent.resume_reviewed',
+      targetType: 'agent', targetId: agentId, detail: { requestId: id, reason: r.reason, version: agent.version, comment } });
+    return { status };
   });
 }
 
@@ -886,11 +943,13 @@ export async function retireAgent(pool: DbPool, user: SessionUser, agentId: stri
     const agent = await lockAgent(client, agentId);
     if (!['published', 'suspended'].includes(agent.status)) throw conflict('公開中または停止中のエージェントだけ廃止できます');
     await client.query(`update agents set status='retired', retired_at=now(), updated_at=now() where id=$1`, [agentId]);
+    const cancelledRequests = await cancelUnclaimedRequests(client, [agentId]);
+    await closeResumeRequests(client, [agentId]);
     const revokedLeases = await revokeAgentLeases(client, [agentId]);
     await writeAudit(client, {
       actorId: user.id, actorName: user.name, actorRole: user.role,
       action: 'agent.retired', targetType: 'agent', targetId: agentId,
-      detail: { reason, code: agent.agent_id, revokedLeases },
+      detail: { reason, code: agent.agent_id, cancelledRequests, revokedLeases },
     });
   });
 }

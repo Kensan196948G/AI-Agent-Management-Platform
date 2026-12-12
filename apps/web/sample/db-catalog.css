@@ -16,6 +16,27 @@
 .catalog-details .fl { display: block; }
 .catalog-details .t { font-size: 12px; }
 .catalog-loan { padding: 10px 12px; margin: 6px 0; font-size: 12.5px; font-variant-numeric: tabular-nums; background: var(--bg2); border-radius: 8px; }
+.workshop-drafts .small { margin: 6px 0; line-height: 1.6; }
+.draft-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.draft-list { max-height: 320px; overflow: auto; }
+.draft-row { display: grid; justify-items: start; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.draft-row b { font-size: 13px; overflow-wrap: anywhere; }
+.draft-row small { color: var(--mut); font-size: 11px; font-variant-numeric: tabular-nums; }
+.draft-row span { color: var(--blue); }
+.usage-claims { margin-bottom: 16px; }
+.usage-claim { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.usage-claim > div { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.usage-claim b { display: block; font-size: 14px; margin-bottom: 4px; }
+.usage-claim .small { font-variant-numeric: tabular-nums; }
+#view div:has(> [data-act="withdrawUsage"]) { flex-wrap: wrap; }
+.lease-key { width: min(540px, 92vw); padding: 24px; border: 1px solid var(--line); border-radius: 16px; color: var(--fg); background: var(--card); }
+.lease-key::backdrop { background: rgba(2,6,23,.55); }
+.lease-key h2 { font-size: 18px; }
+.lease-key p { margin-top: 10px; overflow-wrap: anywhere; }
+.lease-key code { display: block; margin: 16px 0; padding: 12px; border-radius: 8px; background: var(--bg2); overflow-wrap: anywhere; user-select: all; }
+.lease-key code:empty::before { content: '本人確認中…'; color: var(--mut); }
+.lease-key form { text-align: right; }
+@media print { .lease-key { display: none; } }
 @media (max-width: 1180px) {
   .top { gap: 8px; padding: 0 12px; }
   .top .ttl { gap: 8px; }

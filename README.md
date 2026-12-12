@@ -12,8 +12,8 @@
 ![React](https://img.shields.io/badge/React_+_Vite-61DAFB?logo=react&logoColor=black)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?logo=postgresql&logoColor=white)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare_Workers-F38020?logo=cloudflare&logoColor=white)
-![tests](https://img.shields.io/badge/自動テスト-70_件-success)
-![e2e](https://img.shields.io/badge/E2E-45_件-success)
+![tests](https://img.shields.io/badge/自動テスト-86_件-success)
+![e2e](https://img.shields.io/badge/E2E-54_件-success)
 
 **全社のAIエージェントを1つの台帳で管理し、「作る・配る・縛る・見張る・止める」を安全に回す基盤**
 
@@ -164,9 +164,10 @@ sequenceDiagram
     H->>L: 申請を記録
     H-->>A: 承認待ちに表示
     A->>H: 承認（L2以上は基盤管理者）
-    H->>H: 短期鍵を発行（ハッシュと識別用の先頭部分を保存）
-    H-->>A: コンソールで発行時に一度だけ鍵を表示
-    H->>L: 承認・貸出を記録
+    H->>L: 決裁を記録（本人の自己決裁は禁止）
+    U->>H: 利用期間内に本人が鍵を請求
+    H-->>U: 貸出鍵を一度だけ表示
+    H->>L: 貸出を記録
     U->>H: 利用後に返却
     H->>L: 返却を記録
     Note over H,L: 緊急停止すると、そのエージェントの鍵はすべて失効
@@ -174,8 +175,8 @@ sequenceDiagram
 
 | 操作 | 確認する場所 |
 | --- | --- |
-| 🔑 発行した鍵の確認 | コンソールの承認直後だけ表示。主WebUIでは表示されません |
-| ↩️ 返却 | コンソールの「貸出中」から申請者本人か基盤管理者が操作 |
+| 🔑 発行した鍵の確認 | 受払・承認で、承認済みの本人が利用期間中に一度だけ受け取る。画面を閉じると再表示できません |
+| ↩️ 返却 | 両画面の「貸出中」から申請者本人か基盤管理者が操作 |
 | 🛑 停止 | 主WebUIにAPIが確定した停止対象数と失効件数を表示。エラー時は状態を確認してから再試行 |
 | 📋 履歴 | 失効・期限切れ・返却は「終了・却下」で確認。再開しても失効した鍵は復活しません |
 
@@ -251,7 +252,7 @@ flowchart LR
 | 🔐 アクセス | Cloudflare Access（メール認証・許可リスト）＋アプリのログイン（PIN） | 未認証で全パス 302 |
 | 🍪 セッション | Cookie は `Secure`・`HttpOnly`・`SameSite=Lax`、別 Origin からの変更系は 403 | 本番受入で確認 |
 | 🚫 総当たり対策 | ログインは送信元ごとに回数制限（Cloudflare の接続元 IP で判定） | `x-ratelimit-remaining` で確認 |
-| 🗝 鍵 | 貸出鍵は一度だけ表示、DB にはハッシュのみ。停止で失効 | API テスト |
+| 🗝 鍵 | 貸出鍵は一度だけ表示、DB にはハッシュと先頭12文字のみ。停止で失効 | API テスト |
 | 🔗 改ざん検知 | 監査ログは追記専用＋SHA-256 ハッシュ鎖。`/api/audit-logs/verify` で検証 | 改ざん検知テスト |
 | 🧱 最小権限 | 実行用 DB ロールはテーブル作成・削除、監査ログの更新・削除ができない | 本番受入で確認 |
 | 🚧 本番の安全装置 | デモDB・デモアカウント・不足した設定では本番API が起動を拒否 | 本番設定テスト 12件 |
@@ -397,7 +398,7 @@ PIN は全員 `1234`（デモ専用）。本番には共通PINのアカウント
 
 ```mermaid
 flowchart LR
-    PR["🔀 Pull Request"] --> V["verify<br/>typecheck・lint・test 70<br/>build・Worker dry-run<br/>DB 移行・検証<br/>バックアップ→復元→検証<br/>暗号化の往復<br/>主WebUI E2E 30・コンソール 15"]
+    PR["🔀 Pull Request"] --> V["verify<br/>typecheck・lint・test 86<br/>build・Worker dry-run<br/>DB 移行・検証<br/>バックアップ→復元→検証<br/>暗号化の往復<br/>主WebUI E2E 35・コンソール 19"]
     PR --> S["security<br/>pnpm audit（high）<br/>gitleaks（全履歴）"]
     V & S --> M{"必須チェック<br/>すべて成功"}
     M -- yes --> MAIN["✅ main へ自動マージ"]
@@ -409,13 +410,15 @@ flowchart LR
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm test                                    # 70件（ドメイン・API・整合性と参照範囲・ログイン制限・本番設定）
+pnpm test                                    # 86件（ドメイン・API・整合性と参照範囲・ログイン制限・本番設定）
 pnpm build                                   # コンソール + 本番 Worker のビルドと wrangler dry-run
-pnpm --filter @agenthub/web test:e2e         # コンソール E2E 15件（API/Web の起動が必要）
-pnpm --filter @agenthub/web test:e2e:sample  # 主WebUI × DB ブリッジ E2E 30件
+pnpm --filter @agenthub/web test:e2e         # コンソール E2E 19件（API/Web の起動が必要）
+pnpm --filter @agenthub/web test:e2e:sample  # 主WebUI × DB ブリッジ E2E 35件
 ```
 
 API試験は使い捨ての専用DB `agenthub_test` で実行します。試験ごとに独立したスキーマを作ります。既存の表は初期化せず、試験後もスキーマを残すため、継続利用には一時環境のCIを推奨します。[12月12日の変更と検証](docs/verification/2026-12-12-mvp.md)
+
+🔑 [個人認証・貸出・下書き・再開・監査の変更](docs/verification/2026-12-12-release.md) と [Windowsの外形監視](docs/verification/2026-12-12-external-monitor.md) を確認できます。先行利用中のAccess許可対象は1人です。同じ人がロールを切り替えても利用申請を自己決裁できません。
 
 📋 [公開カタログの検証記録](docs/verification/2026-12-12-catalog.md) では、6ロールの公開範囲・検索・明細と、利用申請から鍵の返却までを確認しています。
 

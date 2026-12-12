@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { agentDraftSchema, resumeSchema, reviewDecisionSchema, suspendSchema, type AgentStatus, type ReviewStepKey } from '@agenthub/shared';
 import type { AppDeps } from '../app';
 import { requireUser } from '../auth';
@@ -7,7 +8,7 @@ import {
   decideReview,
   getAgentDetail,
   listAgents,
-  resumeAgent,
+  requestResume, pendingResumes, decideResume,
   retireAgent,
   submitAgent,
   suspendAgents,
@@ -52,7 +53,8 @@ export async function registerAgentRoutes(app: FastifyInstance, deps: AppDeps): 
     const user = requireUser(request);
     const { id } = request.params as { id: string };
     const input = agentDraftSchema.parse(request.body);
-    await updateAgent(deps.pool, user, id, input);
+    const { expectedUpdatedAt } = z.object({ expectedUpdatedAt: z.number().int().optional() }).parse(request.body);
+    await updateAgent(deps.pool, user, id, input, expectedUpdatedAt);
     const agent = await getAgentDetail(deps.pool, id, user);
     return { agent };
   });
@@ -82,12 +84,19 @@ export async function registerAgentRoutes(app: FastifyInstance, deps: AppDeps): 
     return { result };
   });
 
-  app.post('/api/agents/:id/resume', async (request) => {
-    const user = requireUser(request);
+  app.get('/api/resume-requests', async request => ({
+    requests: await pendingResumes(deps.pool, requireUser(request)),
+  }));
+
+  app.post('/api/agents/:id/resume-requests', async request => {
     const { id } = request.params as { id: string };
-    const body = resumeSchema.parse(request.body);
-    await resumeAgent(deps.pool, user, id, body.reason);
-    return { ok: true };
+    return requestResume(deps.pool, requireUser(request), id, resumeSchema.parse(request.body).reason);
+  });
+
+  app.post('/api/resume-requests/:id/decision', async request => {
+    const { id } = request.params as { id: string };
+    const body = reviewDecisionSchema.parse(request.body);
+    return decideResume(deps.pool, requireUser(request), id, body.decision, body.comment);
   });
 
   app.post('/api/agents/:id/retire', async (request) => {

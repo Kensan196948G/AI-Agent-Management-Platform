@@ -5,6 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import type { DbPool } from './db';
 import { config } from './config';
+import { accessConfig, accessVerifier, withIdentity } from './identity';
 import { ApiError } from './errors';
 import { SESSION_COOKIE, loadSession } from './auth';
 import { registerAuthRoutes } from './routes/auth';
@@ -65,6 +66,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     done(new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'このContent-Typeでは本文を受け付けません'), undefined);
   });
+
+  if (config.appMode === 'production') {
+    const verifyAccess = accessVerifier(accessConfig());
+    app.addHook('onRequest', (request, _reply, done) => {
+      if (request.url.split('?')[0] === '/api/health') return done();
+      const jwt = request.headers['cf-access-jwt-assertion'];
+      const deny = () => done(new ApiError(401, 'UNAUTHORIZED', 'Accessでの個人認証が必要です'));
+      if (typeof jwt !== 'string') return deny();
+      void verifyAccess(jwt).then(identity => withIdentity(identity, done), deny);
+    });
+  }
 
   // 認証: セッションCookieを検証して request.user を埋める。
   app.addHook('onRequest', async (request) => {

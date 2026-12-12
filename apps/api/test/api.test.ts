@@ -393,7 +393,7 @@ describe('審査と公開', () => {
 });
 
 describe('カタログと利用申請', () => {
-  it('L2の利用申請は基盤管理者だけが承認でき、鍵は一度だけ返る', async () => {
+  it('L2は管理者が承認し、申請者が鍵を受け取って返却する', async () => {
     const { id } = await createPublishedAgent(app);
     const user = await login(app, 'user');
     const created = await app.inject({
@@ -404,7 +404,7 @@ describe('カタログと利用申請', () => {
         agentId: id,
         purpose: '現場の設定確認を効率化するため',
         department: '土木本部',
-        periodStart: '2026-12-01',
+        periodStart: new Date().toISOString().slice(0, 10),
         periodEnd: new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10),
       },
     });
@@ -428,14 +428,20 @@ describe('カタログと利用申請', () => {
       payload: { decision: 'approved', comment: 'L2のため管理者承認' },
     });
     expect(approved.statusCode).toBe(200);
-    const body = approved.json();
+    expect(Object.keys(approved.json()).sort()).toEqual(['requestId', 'status']);
+    expect(approved.json().status).toBe('approved');
+    expect((await pool.query('select id from leases')).rowCount).toBe(0);
+    const claimed = await app.inject({
+      method: 'POST', url: `/api/usage-requests/${requestId}/claim`, headers: authHeaders(user),
+    });
+    expect(claimed.statusCode).toBe(200);
+    const body = claimed.json();
     expect(body.lease.leaseNo).toMatch(/^LSE-/);
-    expect(body.plainKey).toMatch(/^ahk_[0-9a-f]+$/);
+    expect(/^ahk_[0-9a-f]+$/.test(body.plainKey)).toBe(true);
 
     const stored = await pool.query(`select key_hash, key_prefix from leases where id = $1`, [body.lease.id]);
-    expect(stored.rows[0].key_hash).not.toBe(body.plainKey);
-    expect(stored.rows[0].key_hash).toHaveLength(64);
-    expect(stored.rows[0].key_prefix).toBe(body.plainKey.slice(0, 12));
+    expect(stored.rows[0].key_hash !== body.plainKey && stored.rows[0].key_hash.length === 64).toBe(true);
+    expect(stored.rows[0].key_prefix === body.plainKey.slice(0, 12)).toBe(true);
 
     const twice = await app.inject({
       method: 'POST',
@@ -475,8 +481,8 @@ describe('カタログと利用申請', () => {
         agentId: id,
         purpose: '利用したい',
         department: '土木本部',
-        periodStart: '2026-12-01',
-        periodEnd: '2026-12-10',
+        periodStart: new Date().toISOString().slice(0, 10),
+        periodEnd: new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10),
       },
     });
     expect(request.statusCode).toBe(409);
@@ -496,7 +502,7 @@ describe('緊急停止と監査ログ', () => {
         agentId: id,
         purpose: '利用テスト',
         department: '土木本部',
-        periodStart: '2026-12-01',
+        periodStart: new Date().toISOString().slice(0, 10),
         periodEnd: new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10),
       },
     });
@@ -507,7 +513,12 @@ describe('緊急停止と監査ログ', () => {
       headers: authHeaders(admin),
       payload: { decision: 'approved', comment: 'OK' },
     });
-    const leaseId = approved.json().lease.id as string;
+    expect(approved.statusCode).toBe(200);
+    const claimed = await app.inject({
+      method: 'POST', url: `/api/usage-requests/${requestId}/claim`, headers: authHeaders(user),
+    });
+    expect(claimed.statusCode).toBe(200);
+    const leaseId = claimed.json().lease.id as string;
 
     const suspended = await app.inject({
       method: 'POST',
@@ -520,12 +531,15 @@ describe('緊急停止と監査ログ', () => {
     const lease = await pool.query(`select status from leases where id = $1`, [leaseId]);
     expect(lease.rows[0].status).toBe('revoked');
 
-    const resumed = await app.inject({
+    const reopen = await app.inject({
       method: 'POST',
-      url: `/api/agents/${id}/resume`,
+      url: `/api/agents/${id}/resume-requests`,
       headers: authHeaders(admin),
       payload: { reason: '原因を確認し再発防止策を実施したため' },
     });
+    expect(reopen.statusCode).toBe(200);
+    const resumed = await app.inject({ method: 'POST', url: `/api/resume-requests/${reopen.json().id}/decision`,
+      headers: authHeaders(admin), payload: { decision: 'approved' } });
     expect(resumed.statusCode).toBe(200);
     const detail = await app.inject({ method: 'GET', url: `/api/agents/${id}`, headers: authHeaders(admin) });
     expect(detail.json().agent.status).toBe('published');

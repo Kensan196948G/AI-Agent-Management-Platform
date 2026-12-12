@@ -29,8 +29,8 @@ function submitUsage(cookie: string, agentId: string) {
     agentId,
     purpose: '週次の点検に利用します',
     department: '土木本部',
-    periodStart: '2030-01-01',
-    periodEnd: '2030-03-31',
+    periodStart: new Date().toISOString().slice(0, 10),
+    periodEnd: new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10),
   });
 }
 
@@ -42,6 +42,13 @@ async function requestUse(cookie: string, agentId: string): Promise<string> {
 
 async function approve(cookie: string, requestId: string) {
   return call(cookie, 'POST', `/api/usage-requests/${requestId}/decision`, { decision: 'approved', comment: '' });
+}
+
+async function approveAndClaim(admin: string, requester: string, requestId: string) {
+  expect((await approve(admin, requestId)).statusCode).toBe(200);
+  const response = await call(requester, 'POST', `/api/usage-requests/${requestId}/claim`);
+  expect(response.statusCode).toBe(200);
+  return (response.json() as { lease: { id: string; expiresAt: string } }).lease;
 }
 
 interface Bootstrap {
@@ -86,8 +93,8 @@ describe('サンプルUI向けまとめ取得の参照範囲', () => {
     const user = await login(ctx.app, 'user');
     const admin = cookieByRole.admin;
     const ownRequest = await requestUse(user, id);
-    expect((await approve(admin, ownRequest)).statusCode).toBe(200);
-    expect((await approve(admin, await requestUse(admin, id))).statusCode).toBe(200);
+    await approveAndClaim(admin, user, ownRequest);
+    await approveAndClaim(admin, cookieByRole.approver, await requestUse(cookieByRole.approver, id));
     const { rows } = await ctx.pool.query<{ id: string; issued_at: Date; expires_at: Date }>(
       'select id, issued_at, expires_at from leases where request_id=$1', [ownRequest],
     );
@@ -116,7 +123,7 @@ describe('サンプルUI向けまとめ取得の参照範囲', () => {
     await call(cookieByRole.developer, 'POST', '/api/agents', { ...validAgent, name: '未提出の下書き' });
     const user = await login(ctx.app, 'user');
     const requestId = await requestUse(user, id);
-    expect((await approve(cookieByRole.admin, requestId)).statusCode).toBe(200);
+    await approveAndClaim(cookieByRole.admin, user, requestId);
     for (let index = 0; index < 10; index += 1) await login(ctx.app, 'auditor');
 
     const asAdmin = await bootstrap(cookieByRole.admin);
@@ -143,9 +150,8 @@ describe('サンプルUI向けまとめ取得の参照範囲', () => {
 
   it('返却した貸出は貸出中に含めず、停止中は画面の表記に合わせる', async () => {
     const { id, cookieByRole } = await createPublishedAgent(ctx.app);
-    const requestId = await requestUse(cookieByRole.admin, id);
-    const decision = await approve(cookieByRole.admin, requestId);
-    const leaseId = (decision.json() as { lease: { id: string } }).lease.id;
+    const user = await login(ctx.app, 'user');
+    const { id: leaseId } = await approveAndClaim(cookieByRole.admin, user, await requestUse(user, id));
     await call(cookieByRole.admin, 'POST', `/api/leases/${leaseId}/return`, { reason: '利用終了' });
     await call(cookieByRole.admin, 'POST', `/api/agents/${id}/suspend`, { scope: 'agent', reason: '点検のため停止' });
 
@@ -187,7 +193,8 @@ describe('停止・廃止と鍵の整合', () => {
   it('下書きを起点とした全体停止では、他の公開中のエージェントと鍵を変更しない', async () => {
     const { id, cookieByRole } = await createPublishedAgent(ctx.app);
     const admin = cookieByRole.admin;
-    expect((await approve(admin, await requestUse(admin, id))).statusCode).toBe(200);
+    const user = await login(ctx.app, 'user');
+    await approveAndClaim(admin, user, await requestUse(user, id));
     const draft = await call(cookieByRole.developer, 'POST', '/api/agents', { ...validAgent, name: '停止対象外の下書き' });
     expect(draft.statusCode).toBe(201);
     const response = await call(admin, 'POST', `/api/agents/${draft.json().id}/suspend`, { scope: 'all', reason: '点検のため停止' });
@@ -197,9 +204,9 @@ describe('停止・廃止と鍵の整合', () => {
     expect((await ctx.pool.query(`select 1 from audit_logs where action='agent.suspended'`)).rowCount).toBe(0);
   });
 
-  it('停止の確定前に走った承認は、停止後の状態を見て鍵を発行しない', async () => {
+  it('停止の確定前に走った承認は、停止後の状態を見て承認しない', async () => {
     const { id, cookieByRole } = await createPublishedAgent(ctx.app);
-    const requestId = await requestUse(cookieByRole.admin, id);
+    const requestId = await requestUse(await login(ctx.app, 'user'), id);
     const blocker = await ctx.pool.connect();
     let pending;
     try {
@@ -212,13 +219,15 @@ describe('停止・廃止と鍵の整合', () => {
       blocker.release();
     }
     expect((await pending).statusCode).toBe(409);
+    expect((await ctx.pool.query('select status from usage_requests where id=$1', [requestId])).rows[0].status).toBe('pending');
     const leases = await ctx.pool.query(`select 1 from leases where status='active'`);
     expect(leases.rowCount).toBe(0);
   });
 
   it('廃止すると有効な鍵が失効する', async () => {
     const { id, cookieByRole } = await createPublishedAgent(ctx.app);
-    await approve(cookieByRole.admin, await requestUse(cookieByRole.admin, id));
+    const user = await login(ctx.app, 'user');
+    await approveAndClaim(cookieByRole.admin, user, await requestUse(user, id));
     const retired = await call(cookieByRole.admin, 'POST', `/api/agents/${id}/retire`, { reason: '後継へ移行するため' });
     expect(retired.statusCode).toBe(200);
     const leases = await ctx.pool.query<{ status: string }>(`select status from leases`);
@@ -241,9 +250,7 @@ describe('貸出の期限切れ', () => {
     const admin = cookieByRole.admin;
     const user = await login(ctx.app, 'user');
     const requestId = await requestUse(user, id);
-    const decision = await approve(admin, requestId);
-    expect(decision.statusCode).toBe(200);
-    const leaseId = (decision.json() as { lease: { id: string } }).lease.id;
+    const { id: leaseId } = await approveAndClaim(admin, user, requestId);
     await ctx.pool.query(`update leases set expires_at=now() - interval '1 second' where id=$1`, [leaseId]);
     return { id, admin, user, leaseId };
   }
@@ -276,7 +283,7 @@ describe('貸出の期限切れ', () => {
 
   it.each(['suspend', 'retire'])('%s の失効件数には期限内の鍵だけを含める', async (action) => {
     const { id, admin, user } = await expiredLease();
-    expect((await approve(admin, await requestUse(user, id))).statusCode).toBe(200);
+    await approveAndClaim(admin, user, await requestUse(user, id));
     const body = action === 'suspend' ? { scope: 'agent', reason: '点検のため停止' } : { reason: '後継へ移行するため' };
     const result = await call(admin, 'POST', `/api/agents/${id}/${action}`, body);
     expect(result.statusCode).toBe(200);
@@ -351,11 +358,18 @@ describe('サンプル画面の表示と審査の整合', () => {
 
   it('利用期間の日付はタイムゾーンでずれない', async () => {
     const { id, cookieByRole } = await createPublishedAgent(ctx.app);
-    const decision = await approve(cookieByRole.admin, await requestUse(cookieByRole.admin, id));
-    expect((decision.json() as { lease: { expiresAt: string } }).lease.expiresAt).toBe('2030-03-31T14:59:59.000Z');
+    const user = await login(ctx.app, 'user');
+    const periodStart = new Date().toISOString().slice(0, 10);
+    const periodEnd = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+    const request = await call(user, 'POST', '/api/usage-requests', {
+      agentId: id, purpose: '週次の点検に利用します', department: '土木本部', periodStart, periodEnd,
+    });
+    expect(request.statusCode).toBe(201);
+    const lease = await approveAndClaim(cookieByRole.admin, user, request.json().id);
+    expect(lease.expiresAt).toBe(`${periodEnd}T15:00:00.000Z`);
     const list = (await call(cookieByRole.admin, 'GET', '/api/usage-requests')).json() as {
       requests: Array<{ periodStart: string; periodEnd: string }>;
     };
-    expect(list.requests[0]).toMatchObject({ periodStart: '2030-01-01', periodEnd: '2030-03-31' });
+    expect(list.requests[0]).toMatchObject({ periodStart, periodEnd });
   });
 });

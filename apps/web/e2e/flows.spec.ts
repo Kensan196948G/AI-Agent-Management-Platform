@@ -3,6 +3,8 @@ import { contextFor, uniqueName } from './helpers';
 
 // 3つの主要フローを、役割ごとのCookie（.auth/*.json）で順番に実行する。
 test.describe.configure({ mode: 'serial' });
+// 鍵の表示や受取応答を、失敗時の添付ファイルにも保存しない。
+test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
 const state: { name: string; agentCode: string | null } = {
   name: '',
@@ -99,7 +101,7 @@ test('フロー1: 作成→自動チェック→段階審査→最終承認→�
   await developerContext.close();
 });
 
-async function issueLease(browser: Browser): Promise<string> {
+async function issueLease(browser: Browser, leavePage = false): Promise<string> {
   const userContext = await contextFor(browser, 'user');
   const user = await userContext.newPage();
   await user.goto('/catalog', { waitUntil: 'networkidle' });
@@ -114,9 +116,7 @@ async function issueLease(browser: Browser): Promise<string> {
   if (!requestMatch) throw new Error('利用申請の受付番号がありません');
   const requestNo = requestMatch[0];
   await requestDialog.locator('.modal-foot').getByRole('button', { name: '閉じる' }).click();
-  await userContext.close();
-
-  // 基盤管理者が承認し、鍵が一度だけ表示される
+  // 基盤管理者の承認ではまだ貸出・鍵発行を行わない。
   const adminContext = await contextFor(browser, 'admin');
   const admin = await adminContext.newPage();
   await admin.goto('/requests', { waitUntil: 'networkidle' });
@@ -125,19 +125,49 @@ async function issueLease(browser: Browser): Promise<string> {
   await requestCard.getByRole('button', { name: '承認する' }).click();
   const decisionDialog = admin.getByRole('dialog');
   await decisionDialog.getByLabel(/コメント/).fill('E2E: L2のため基盤管理者が承認');
-  await decisionDialog.getByRole('button', { name: /承認して鍵を発行/ }).click();
-  const keyDialog = admin.getByRole('dialog');
-  await expect(keyDialog).toContainText('貸出鍵を発行しました');
-  await expect(keyDialog).toContainText('ahk_');
-  await expect(keyDialog).toContainText('この鍵はいま一度だけ表示されます');
-  await keyDialog.locator('.modal-foot').getByRole('button', { name: '閉じる' }).click();
+  await decisionDialog.getByRole('button', { name: '承認する' }).click();
+  await expect(admin.getByText('申請を承認しました')).toBeVisible();
+  await expect(admin.getByRole('dialog')).toHaveCount(0);
+  await admin.getByRole('tab', { name: /受取待ち/ }).click();
+  await expect(requestCard).toContainText('受取待ち');
+  await expect(requestCard.getByRole('button')).toHaveCount(0);
   await admin.getByRole('tab', { name: /貸出中/ }).click();
+  await expect(requestCard).toHaveCount(0);
+
+  // 利用期間内の申請者本人が一度だけ受け取る。アサーションに鍵そのものを渡さない。
+  await user.bringToFront();
+  await user.goto('/requests');
+  await user.getByRole('tab', { name: /受取待ち/ }).click();
+  const own = user.getByRole('article').filter({ hasText: requestNo });
+  await own.getByRole('button', { name: '鍵を受け取る' }).click();
+  await user.getByRole('dialog').getByRole('button', { name: '鍵を受け取る' }).click();
+  const keyDialog = user.getByRole('dialog', { name: '貸出鍵を発行しました' });
+  await expect(keyDialog.getByText(/この鍵は一度だけ表示されます/)).toBeVisible();
+  expect(await keyDialog.locator('.pre').evaluate((el) => (el.textContent ?? '').length > 12)).toBe(true);
+  if (leavePage) {
+    await user.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    const notice = user.getByRole('dialog', { name: '鍵を受け取る' });
+    await expect(notice.getByRole('alert')).toContainText('再表示できません');
+    await expect(notice.locator('.pre')).toHaveCount(0);
+    await notice.locator('.modal-foot').getByRole('button', { name: '閉じる' }).click();
+    await user.getByRole('tab', { name: /貸出中/ }).click();
+  } else {
+    await keyDialog.locator('.modal-foot').getByRole('button', { name: '閉じる' }).click();
+  }
+  await expect(keyDialog).toHaveCount(0);
+  await expect(own.getByRole('button', { name: '返却する' })).toBeVisible();
+  await user.reload();
+  await user.getByRole('tab', { name: /受取待ち/ }).click();
+  await expect(own).toHaveCount(0);
+  await expect(user.getByRole('dialog')).toHaveCount(0);
+  await userContext.close();
+  await admin.getByRole('button', { name: '更新' }).click();
   await expect(requestCard.getByRole('button', { name: '返却する' })).toBeVisible();
   await adminContext.close();
   return requestNo;
 }
 
-test('フロー2: カタログ→利用申請→承認→鍵の発行→返却', async ({ browser }) => {
+test('フロー2: カタログ→利用申請→承認→申請者本人の鍵受取→返却', async ({ browser }) => {
   const requestNo = await issueLease(browser);
 
   // セキュリティ担当は他人の鍵を失効できるが、代理返却はできない。
@@ -170,7 +200,7 @@ test('フロー2: カタログ→利用申請→承認→鍵の発行→返却',
 
 test('フロー3: 緊急停止→鍵失効→再開→監査ログの整合性', async ({ browser }) => {
   // フロー2の鍵は返却済みなので、停止時に失効させる新しい鍵を発行する。
-  const requestNo = await issueLease(browser);
+  const requestNo = await issueLease(browser, true);
   const adminContext = await contextFor(browser, 'admin');
   const admin = await adminContext.newPage();
   await admin.goto('/kill-switch', { waitUntil: 'networkidle' });
@@ -194,12 +224,44 @@ test('フロー3: 緊急停止→鍵失効→再開→監査ログの整合性',
   await expect(user.getByText('公開中のエージェントがありません')).toBeVisible();
   await userContext.close();
 
-  // 再開
-  const resumeRow = admin.getByRole('row').filter({ hasText: state.name });
-  await resumeRow.getByRole('button', { name: '再開' }).click();
+  // セキュリティ担当が再開を申請。最終承認までは停止を維持し、却下には理由が必要。
+  const securityContext = await contextFor(browser, 'security');
+  const security = await securityContext.newPage();
+  await security.goto('/kill-switch');
+  const securityRow = security.getByRole('row').filter({ hasText: state.name });
+  await securityRow.getByRole('button', { name: '再開を申請' }).click();
+  const securityDialog = security.getByRole('dialog');
+  await securityDialog.getByLabel(/^再開理由/).fill('E2E: 初回の点検を完了');
+  await securityDialog.getByRole('button', { name: '再開を申請' }).click();
+  await expect(securityRow).toContainText('再開申請中');
+  await expect(securityRow).toContainText('停止中');
+  await expect(security.getByRole('button', { name: '再開を承認' })).toHaveCount(0);
+  await securityContext.close();
+
+  await admin.goto('/requests');
+  const pending = admin.getByRole('group', { name: state.name, exact: true });
+  await expect(pending).toContainText('E2E: 初回の点検を完了');
+  await pending.getByRole('button', { name: '再開を却下' }).click();
+  const rejectDialog = admin.getByRole('dialog');
+  await rejectDialog.getByRole('button', { name: '再開を却下' }).click();
+  await expect(rejectDialog.getByRole('alert')).toContainText('却下理由は5文字以上');
+  await rejectDialog.getByLabel(/^却下理由/).fill('E2E: 再発防止策を明記してください');
+  await rejectDialog.getByRole('button', { name: '再開を却下' }).click();
+  await expect(admin.getByText('再開申請を却下しました')).toBeVisible();
+  await expect(pending).toHaveCount(0);
+
+  // 基盤管理者が再申請し、再読込を挟んでから最終承認する。
+  await admin.goto('/kill-switch');
+  await expect(row).toContainText('停止中');
+  await row.getByRole('button', { name: '再開を申請' }).click();
   const resumeDialog = admin.getByRole('dialog');
   await resumeDialog.getByLabel(/^再開理由/).fill('E2E: 原因を確認し再発防止策を実施しました');
-  await resumeDialog.getByRole('button', { name: '再開する' }).click();
+  await resumeDialog.getByRole('button', { name: '再開を申請' }).click();
+  await expect(row).toContainText('再開申請中');
+  await admin.reload();
+  await expect(row).toContainText('停止中');
+  await pending.getByRole('button', { name: '再開を承認' }).click();
+  await admin.getByRole('dialog').getByRole('button', { name: '再開を承認' }).click();
   await expect(admin.getByText('再開しました').first()).toBeVisible();
   await expect(admin.getByRole('row').filter({ hasText: state.name })).toContainText('公開中');
 

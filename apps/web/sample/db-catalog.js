@@ -120,7 +120,8 @@
       '<option value="30">1か月（試行）</option><option value="custom">日付を指定</option></select>' +
       '<div id="u-dates" hidden><label class="fl" for="u-start">開始日</label><input class="inp" id="u-start" type="date" value="' + date(0) +
       '"><label class="fl" for="u-end">終了日</label><input class="inp" id="u-end" type="date" value="' + date(30) + '"></div>' +
-      '<p class="small mut">鍵の期限は利用終了日の23時59分59秒（日本時間）です。</p>' +
+      '<p class="small mut">承認後、利用期間中に申請者本人が「受払・承認」で鍵を一度だけ受け取れます。' +
+      '利用終了日の翌日0時（日本時間）に失効します。</p>' +
       '<button class="btn pri" data-act="requestUse" data-id="' + esc(agent.id) + '">' + I('send') + '申請を送信</button></div>';
   }
 
@@ -128,8 +129,87 @@
     if (event.target.id === 'u-period') document.getElementById('u-dates').hidden = event.target.value !== 'custom';
   });
 
+  // 下書きは本人の工房だけに表示する。公開カタログ・審査案件には追加しない。
+  const originalLab = VIEWS.lab;
+  VIEWS.lab = function () {
+    if (S.ui.wz.savedDraftId && !S.ui.wz.submitted && (S.role !== 'dev' || !S.draftsViewer)) {
+      return '<div class="note">下書きを開くには、保存した開発者のアカウントを使用してください。</div>';
+    }
+    return originalLab();
+  };
+  const originalWork = myWorkHtml;
+  myWorkHtml = function () {
+    if (S.role !== 'dev' || !S.draftsViewer) return originalWork();
+    const w = S.ui.wz;
+    const drafts = S.drafts || [];
+    const tools = w.editing || w.submitted || w.step === 1 ? '' :
+      '<div class="draft-controls"><button class="btn pri sm" data-act="wzSaveDraft">下書きを保存</button>' +
+      (w.savedDraftId ? '<button class="btn sm" data-act="wzNewDraft">新規作成</button>' : '') + '</div>' +
+      '<p class="small mut">基本情報と指示を入力すると保存できます。再開時はテストをやり直します。</p>';
+    return '<section class="card workshop-drafts"><div class="ch">' + I('code') + '自分の下書き' +
+      '<span class="r">' + drafts.length + '件</span></div>' + tools +
+      (drafts.length ? '<div class="draft-list">' + drafts.map((d) => {
+        const editing = w.savedDraftId === d.id && w.savedDraftAt === d.updatedAt;
+        return '<div class="draft-row"><b>' + esc(d.name) + '</b><small>更新 ' + time(d.updatedAt) + '（日本時間）</small>' +
+          (editing ? '<span class="small">編集中</span>' :
+            '<button class="btn sm" data-act="wzOpenDraft" data-id="' + esc(d.id) + '">編集を再開</button>') + '</div>';
+      }).join('') + '</div>' : '<p class="small mut">保存した下書きはありません。</p>') + '</section>' + originalWork();
+  };
+  ACT.wzOpenDraft = function (element) {
+    const draft = S.drafts.find((d) => d.id === element.dataset.id);
+    if (!draft) throw new Error('下書きが見つかりません。提出済みかどうか確認してください');
+    S.ui.wz = Object.assign(newWz(), clone(draft.spec), {
+      step: 2, editing: null, test: null, savedDraftId: draft.id, savedDraftAt: draft.updatedAt,
+    });
+  };
+  ACT.wzNewDraft = function () {
+    if (window.confirm('保存していない変更を破棄して、新しいエージェントを作成しますか？')) ACT.wzReset();
+  };
+
+  // 受け取り待ちの申請は承認キューにも貸出中にも含めない。
+  const originalLend = VIEWS.lend;
+  VIEWS.lend = function () {
+    if (!window.__DB) return '<div class="empty" role="status">申請を読み込んでいます</div>';
+    const original = originalLend();
+    const mine = S.requests.filter((r) => r._kind === 'usage' && r._mine && r._status === 'approved' &&
+      r._claimState !== 'issued');
+    if (!mine.length || S.role !== S.usageViewer) return original;
+    const labels = { ready: '受取待ち', scheduled: '利用開始前', expired: '受取期限切れ', unavailable: '受取不可' };
+    return '<section class="card usage-claims"><div class="ch">' + I('key') + '鍵の受け取り' +
+      '<small>申請者本人のみ・日本時間</small></div>' +
+      mine.map((r) => {
+        const ready = r._canClaim && r._claimState === 'ready';
+        const label = labels[r._claimState] || '受取不可';
+        return '<div class="usage-claim"><div><b>' + esc(r.title) + '</b><div class="small mut">' +
+          esc(r.id) + ' ・ ' + esc(r._periodStart) + ' 〜 ' + esc(r._periodEnd) + '</div></div>' +
+          '<span class="small">' + esc(label) + '</span>' +
+          (ready ? '<button class="btn pri" data-act="claimUsage" data-id="' + esc(r.id) + '">鍵を受け取る</button>' : '') +
+          '</div>';
+      }).join('') + '<p class="small mut">鍵は一度だけ表示されます。利用開始日以降に受け取ってください。</p></section>' + original;
+  };
+
   // 受払にも同じ期限を表示し、本人または基盤管理者にだけ返却操作を出す。
   AFTER.lend = function () {
+    const request = S.requests.find((r) => r._kind === 'usage' && r.id === S.ui.reqSel);
+    const actions = document.querySelector('#view [data-act="approve"]')?.parentElement;
+    if (actions && request && request._status === 'pending') {
+      const mine = request._mine && S.role === S.usageViewer;
+      const message = document.createElement('p');
+      message.className = 'note mt';
+      message.textContent = mine ? '自分の申請は承認・却下できません。承認待ちの間は取り下げられます。' :
+        request._selfDecision ? '自分の申請は別のロールでも承認・却下できません。' :
+        request.lv >= 2 && S.role !== 'admin' ? 'L2以上の利用申請は基盤管理者が判断します。' :
+          '承認後に申請者本人が鍵を受け取ります。ここでは鍵を発行しません。';
+      actions.before(message);
+      if (mine) {
+        const withdraw = document.createElement('button');
+        withdraw.className = 'btn';
+        withdraw.dataset.act = 'withdrawUsage';
+        withdraw.dataset.id = request.id;
+        withdraw.textContent = '申請を取り下げる';
+        actions.prepend(withdraw);
+      }
+    }
     document.querySelectorAll('#view [data-act="returnLend"]').forEach((button) => {
       const lease = S.lendings[Number(button.dataset.i)];
       const cells = button.closest('tr').cells;

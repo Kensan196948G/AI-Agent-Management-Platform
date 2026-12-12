@@ -27,7 +27,7 @@ export function DashboardPage() {
     { label: '審査中', value: counts.inReview, sub: '段階審査の進行', to: '/review' },
     { label: 'あなたの番', value: counts.pendingMyTurn, sub: `${user ? ROLE_LABEL[user.role] : ''}が対応`, to: '/review' },
     { label: '承認待ち申請', value: counts.pendingRequests, sub: '受払・承認', to: '/requests' },
-    { label: '有効な貸出', value: counts.activeLeases, sub: '短期鍵', to: '/requests' },
+    { label: '有効な貸出', value: counts.activeLeases, sub: '貸出鍵', to: '/requests' },
   ];
 
   return (

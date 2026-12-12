@@ -1,4 +1,5 @@
 import type { DbClient, DbPool } from './db';
+import { currentSubject } from './identity';
 import { canonicalJson, sha256 } from './security';
 
 const AUDIT_DOMAIN = 'agenthub-audit-v1';
@@ -40,6 +41,8 @@ function digest(prevHash: string, payload: Record<string, unknown>): string {
  */
 export async function writeAudit(client: DbClient, input: AuditInput): Promise<AuditRecord> {
   await client.query(`select pg_advisory_xact_lock(hashtext('agenthub_audit_chain'))`);
+  const subject = currentSubject();
+  if (subject) input = { ...input, detail: { ...input.detail, accessSubject: subject } };
   const prev = await client.query<{ hash: string }>(`select hash from audit_logs order by seq desc limit 1`);
   const prevHash = prev.rows[0]?.hash ?? GENESIS_HASH;
   const at = input.at ?? new Date();

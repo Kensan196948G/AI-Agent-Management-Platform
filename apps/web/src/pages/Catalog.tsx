@@ -275,11 +275,11 @@ export function CatalogPage() {
             </>
           }
         >
-          <p>申請番号を控えてください。承認されると短期鍵が一度だけ表示されます。</p>
+          <p>申請番号を控えてください。承認後、利用期間内に申請者本人が「受払・承認」の「受取待ち」から鍵を受け取れます。</p>
           <div className="pre" style={{ textAlign: 'center', fontWeight: 700, fontSize: 16 }}>
             {createdRequest}
           </div>
-          <p className="note">この番号は受払・承認（S05）でも確認できます。</p>
+          <p className="note">承認待ちの間は「受払・承認」から申請を取り下げられます。</p>
         </Modal>
       ) : null}
     </>
@@ -300,7 +300,10 @@ function RequestForm({ agent, onDone }: { agent: AgentSummary; onDone: (requestN
     event.preventDefault();
     const next: Record<string, string> = {};
     if (purpose.trim().length < 5) next.purpose = '利用目的は5文字以上で記入してください';
-    if (end < start) next.end = '終了日は開始日以降にしてください';
+    if (!start) next.start = '開始日を入力してください';
+    if (!end) next.end = '終了日を入力してください';
+    else if (end < start) next.end = '終了日は開始日以降にしてください';
+    else if (end < todayISO()) next.end = '終了日は本日以降にしてください（日本時間）';
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setBusy(true);
@@ -348,7 +351,7 @@ function RequestForm({ agent, onDone }: { agent: AgentSummary; onDone: (requestN
         </Field>
       </div>
       <div className="form-row">
-        <Field label="開始日" htmlFor="request-start" required>
+        <Field label="開始日" htmlFor="request-start" required error={errors.start}>
           <input id="request-start" type="date" className="input" value={start} onChange={(event) => setStart(event.target.value)} />
         </Field>
         <Field label="終了日" htmlFor="request-end" required error={errors.end}>
@@ -356,7 +359,8 @@ function RequestForm({ agent, onDone }: { agent: AgentSummary; onDone: (requestN
         </Field>
       </div>
       <div className="note" style={{ marginBottom: 10 }}>
-        承認されると、終了日まで有効な短期鍵が一度だけ発行されます。鍵は申請者にのみ表示されます。
+        申請者本人は承認・却下できません。承認後、開始日から終了日まで（日本時間）に申請者本人が「受払・承認」で鍵を一度だけ受け取れます。
+        {agent.riskLevel >= 2 && user?.role === 'admin' ? ' L2以上のため、別の基盤管理者による承認が必要です。' : ''}
       </div>
       {errors.submit ? <div className="alert critical" role="alert">{errors.submit}</div> : null}
       <button type="submit" className="btn primary block" disabled={busy}>
