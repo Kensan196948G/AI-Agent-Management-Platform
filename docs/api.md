@@ -4,6 +4,8 @@ Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web 
 
 認証: セッションCookie `agenthub_session`（HttpOnly / SameSite=Lax）。ログイン以外の全APIで必須。
 
+主WebUIの `GET /api/sample/bootstrap` は、画面間で共有する閲覧可能なエージェントと貸出情報を返す。公開カタログは発行済みIDを持つ稼働中のエージェントだけを掲載する。`agents[]._publishedAt` は公開日時、貸出の `_expiresAt` は期限（Unix時刻、ミリ秒）。審査の `rev` は審査対象の版、`note` は差し戻し理由。日時の表示と入力日は日本時間を基準にする。
+
 エラー形式:
 
 ```json
