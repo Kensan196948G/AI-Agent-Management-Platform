@@ -11,6 +11,34 @@ test('未ログインではログイン画面に誘導され、誤PINはエラ�
   await expect(page.getByRole('alert')).toContainText('ログインIDまたはPINが違います');
 });
 
+test('利用者だけが許可された場合はロールを押さずに本人のアカウントで送信できる', async ({ page }) => {
+  await page.route('**/api/auth/me', route => route.fulfill({ status: 401, json: { error: { code: 'UNAUTHORIZED' } } }));
+  await page.route('**/api/auth/demo-users', route => route.fulfill({
+    json: { demo: false, users: [{ login: 'user', role: 'user', name: 'テスト利用者', department: '検証' }] },
+  }));
+  let submitted = '';
+  await page.route('**/api/auth/login', route => {
+    submitted = route.request().postDataJSON().login;
+    return route.fulfill({ status: 401, json: { error: { code: 'UNAUTHORIZED', message: '試験終了' } } });
+  });
+  await page.goto('/login');
+  const option = page.getByRole('radio');
+  await expect(option).toHaveCount(1);
+  await expect(option).toHaveAttribute('aria-checked', 'true');
+  await page.getByLabel('PIN（4桁）').fill('0000');
+  await page.getByRole('button', { name: 'ログイン', exact: true }).click();
+  await expect.poll(() => submitted).toBe('user');
+});
+
+test('許可アカウントが空のときはログインできない', async ({ page }) => {
+  await page.route('**/api/auth/me', route => route.fulfill({ status: 401, json: { error: { code: 'UNAUTHORIZED' } } }));
+  await page.route('**/api/auth/demo-users', route => route.fulfill({ json: { demo: false, users: [] } }));
+  await page.goto('/login');
+  await expect(page.getByRole('alert')).toContainText('利用可能なアカウントがありません');
+  await expect(page.getByLabel('PIN（4桁）')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'ログイン', exact: true })).toBeDisabled();
+});
+
 test('ロールによってサイドバーの表示が変わる', async ({ browser }) => {
   const developerContext = await contextFor(browser, 'developer');
   const developer = await developerContext.newPage();
