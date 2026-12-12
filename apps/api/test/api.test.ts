@@ -1,24 +1,21 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { DbPool } from '../src/db';
-import { authHeaders, createPublishedAgent, createTestContext, login, resetDatabase, validAgent } from './helpers';
+import { authHeaders, createPublishedAgent, createTestContext, login, seedTestUsersAndMasters, validAgent } from './helpers';
 
 let app: FastifyInstance;
 let pool: DbPool;
 
-beforeAll(async () => {
+beforeEach(async () => {
   const context = await createTestContext();
   app = context.app;
   pool = context.pool;
+  await seedTestUsersAndMasters(pool);
 });
 
-afterAll(async () => {
+afterEach(async () => {
   await app.close();
   await pool.end();
-});
-
-beforeEach(async () => {
-  await resetDatabase(pool);
 });
 
 describe('認証', () => {
@@ -345,6 +342,16 @@ describe('審査と公開', () => {
     expect(firstFinal.statusCode).toBe(200);
     expect(firstFinal.json().result.agentStatus).toBe('in_review');
     expect(firstFinal.json().result.published).toBe(false);
+
+    // L4 は未承認のロールだけに次の作業が残る。
+    for (const [cookie, remaining] of [[admin, 0], [security, 1]] as const) {
+      const headers = authHeaders(cookie);
+      const dashboard = await app.inject({ method: 'GET', url: '/api/dashboard', headers });
+      const reviews = await app.inject({ method: 'GET', url: '/api/agents?view=review', headers });
+      expect(dashboard.json().dashboard.counts.pendingMyTurn).toBe(remaining);
+      expect(dashboard.json().dashboard.pendingReviews).toHaveLength(remaining);
+      expect(reviews.json().agents).toHaveLength(remaining);
+    }
 
     const sameRole = await app.inject({
       method: 'POST',

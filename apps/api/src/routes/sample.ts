@@ -144,7 +144,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
            from leases l
            join agents a on a.id = l.agent_id
            left join usage_requests r on r.id = l.request_id
-          where l.status = 'active' ${ownOnly.length ? 'and r.requester_id = $1' : ''}
+          where l.status = 'active' and l.expires_at > now() ${ownOnly.length ? 'and r.requester_id = $1' : ''}
           order by l.issued_at desc limit 100`,
         ownOnly,
       ),

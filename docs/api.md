@@ -36,7 +36,7 @@ Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web 
 | PUT | `/api/agents/:id` | 作成した developer | 下書き/差し戻しの更新 |
 | POST | `/api/agents/:id/submit` | 作成した developer | 自動チェック・テスト・承認ルート確定。不合格は400＋details |
 | POST | `/api/agents/:id/reviews/:stepKey/decision` | 段階の担当ロール | `{decision:"approved"\|"rejected", comment}`。差し戻しは理由必須。2名承認では同一ロール不可 |
-| POST | `/api/agents/:id/suspend` | admin, security（全体はadminのみ） | `{scope:"agent"\|"version"\|"all", reason}`。`agent`/`version` は公開中・停止中以外だと409 |
+| POST | `/api/agents/:id/suspend` | admin, security（全体はadminのみ） | `{scope:"agent"\|"version"\|"all", reason}`。全範囲で起点が公開中・停止中以外なら409。失効件数に期限切れを含めない |
 | POST | `/api/agents/:id/resume` | admin | `{reason}` |
 | POST | `/api/agents/:id/retire` | admin | `{reason}`。有効な貸出鍵は失効する |
 
@@ -89,10 +89,10 @@ Base URL: ローカル `http://127.0.0.1:19750`。Cloudflare Preview では Web 
 
 | メソッド | パス | 権限 | 説明 |
 | --- | --- | --- | --- |
-| GET | `/api/usage-requests?status=` | 認証済 | 一覧。申請者は自分の分、承認者/管理者/監査は全件 |
+| GET | `/api/usage-requests?status=` | 認証済 | 承認者/管理者/監査/セキュリティは全件、他は自分の分。`isRequester` はログイン本人の申請。承認履歴と `lease.status` を区別し、期限到達時点から expired |
 | POST | `/api/usage-requests` | request権限 | `{agentId, purpose, department, periodStart, periodEnd}`。公開中のみ |
 | POST | `/api/usage-requests/:id/decision` | approver（L2以上はadmin） | `{decision, comment}`。承認時に鍵を一度だけ返す |
-| GET | `/api/leases` | 認証済 | 貸出一覧。期限切れは読み取り時に更新 |
+| GET | `/api/leases` | 認証済 | 貸出一覧。有効期限はDB時刻で判定。期限切れは読み取り時に更新。期限切れ鍵の返却・失効は409 |
 | POST | `/api/leases/:id/return` | 申請者 or admin | `{reason}` |
 | POST | `/api/leases/:id/revoke` | admin, security | `{reason}` |
 

@@ -1,13 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Browser } from '@playwright/test';
 import { contextFor, uniqueName } from './helpers';
 
 // 3つの主要フローを、役割ごとのCookie（.auth/*.json）で順番に実行する。
 test.describe.configure({ mode: 'serial' });
 
-const state: { name: string; agentCode: string | null; requestNo: string | null } = {
+const state: { name: string; agentCode: string | null } = {
   name: '',
   agentCode: null,
-  requestNo: null,
 };
 
 test('フロー1: 作成→自動チェック→段階審査→最終承認→公開', async ({ browser }) => {
@@ -100,7 +99,7 @@ test('フロー1: 作成→自動チェック→段階審査→最終承認→�
   await developerContext.close();
 });
 
-test('フロー2: カタログ→利用申請→承認→鍵の発行→返却', async ({ browser }) => {
+async function issueLease(browser: Browser): Promise<string> {
   const userContext = await contextFor(browser, 'user');
   const user = await userContext.newPage();
   await user.goto('/catalog', { waitUntil: 'networkidle' });
@@ -112,8 +111,8 @@ test('フロー2: カタログ→利用申請→承認→鍵の発行→返却',
   await expect(requestDialog).toContainText('利用申請を受け付けました');
   const requestText = await requestDialog.innerText();
   const requestMatch = requestText.match(/REQ-\d{4}-\d{4}/);
-  state.requestNo = requestMatch ? requestMatch[0] : null;
-  expect(state.requestNo).toMatch(/^REQ-\d{4}-\d{4}$/);
+  if (!requestMatch) throw new Error('利用申請の受付番号がありません');
+  const requestNo = requestMatch[0];
   await requestDialog.locator('.modal-foot').getByRole('button', { name: '閉じる' }).click();
   await userContext.close();
 
@@ -121,7 +120,7 @@ test('フロー2: カタログ→利用申請→承認→鍵の発行→返却',
   const adminContext = await contextFor(browser, 'admin');
   const admin = await adminContext.newPage();
   await admin.goto('/requests', { waitUntil: 'networkidle' });
-  const requestCard = admin.locator('article.card').filter({ hasText: state.requestNo as string });
+  const requestCard = admin.locator('article.card').filter({ hasText: requestNo });
   await expect(requestCard).toBeVisible();
   await requestCard.getByRole('button', { name: '承認する' }).click();
   const decisionDialog = admin.getByRole('dialog');
@@ -130,27 +129,48 @@ test('フロー2: カタログ→利用申請→承認→鍵の発行→返却',
   const keyDialog = admin.getByRole('dialog');
   await expect(keyDialog).toContainText('貸出鍵を発行しました');
   await expect(keyDialog).toContainText('ahk_');
-  const keyDialogText = await keyDialog.innerText();
-  expect(keyDialogText).toContain('この鍵はいま一度だけ表示されます');
+  await expect(keyDialog).toContainText('この鍵はいま一度だけ表示されます');
   await keyDialog.locator('.modal-foot').getByRole('button', { name: '閉じる' }).click();
+  await admin.getByRole('tab', { name: /貸出中/ }).click();
+  await expect(requestCard.getByRole('button', { name: '返却する' })).toBeVisible();
   await adminContext.close();
+  return requestNo;
+}
+
+test('フロー2: カタログ→利用申請→承認→鍵の発行→返却', async ({ browser }) => {
+  const requestNo = await issueLease(browser);
+
+  // セキュリティ担当は他人の鍵を失効できるが、代理返却はできない。
+  const securityContext = await contextFor(browser, 'security');
+  const security = await securityContext.newPage();
+  await security.goto('/requests');
+  await security.getByRole('tab', { name: /貸出中/ }).click();
+  const otherLease = security.getByRole('article').filter({ hasText: requestNo });
+  await expect(otherLease.getByRole('button', { name: '鍵を失効' })).toBeVisible();
+  await expect(otherLease.getByRole('button', { name: '返却する' })).toHaveCount(0);
+  await securityContext.close();
 
   // 利用者が返却する
   const userAgain = await contextFor(browser, 'user');
   const userPage = await userAgain.newPage();
   await userPage.goto('/requests', { waitUntil: 'networkidle' });
   await userPage.getByRole('tab', { name: /貸出中/ }).click();
-  const leaseCard = userPage.locator('article.card').filter({ hasText: state.requestNo as string });
+  const leaseCard = userPage.locator('article.card').filter({ hasText: requestNo });
   await expect(leaseCard).toBeVisible();
+  await expect(leaseCard.getByRole('button', { name: '鍵を失効' })).toHaveCount(0);
   await leaseCard.getByRole('button', { name: '返却する' }).click();
   const returnDialog = userPage.getByRole('dialog');
   await returnDialog.getByLabel('理由').fill('E2E: 利用終了');
   await returnDialog.getByRole('button', { name: '返却する' }).click();
   await expect(userPage.getByText('返却しました').first()).toBeVisible();
+  await userPage.getByRole('tab', { name: /終了・却下/ }).click();
+  await expect(leaseCard.getByText('返却済み', { exact: true })).toBeVisible();
   await userAgain.close();
 });
 
 test('フロー3: 緊急停止→鍵失効→再開→監査ログの整合性', async ({ browser }) => {
+  // フロー2の鍵は返却済みなので、停止時に失効させる新しい鍵を発行する。
+  const requestNo = await issueLease(browser);
   const adminContext = await contextFor(browser, 'admin');
   const admin = await adminContext.newPage();
   await admin.goto('/kill-switch', { waitUntil: 'networkidle' });
@@ -162,7 +182,7 @@ test('フロー3: 緊急停止→鍵失効→再開→監査ログの整合性',
   await suspendDialog.getByRole('button', { name: '停止する' }).click();
   const resultDialog = admin.getByRole('dialog');
   await expect(resultDialog).toContainText('停止処理が完了しました');
-  await expect(resultDialog).toContainText('失効した鍵');
+  await expect(resultDialog.locator('.between').filter({ hasText: '失効した鍵' }).locator('b')).toHaveText('1件');
   await resultDialog.locator('.modal-foot').getByRole('button', { name: '閉じる' }).click();
   await expect(admin.getByRole('row').filter({ hasText: state.name })).toContainText('停止中');
 
@@ -182,6 +202,15 @@ test('フロー3: 緊急停止→鍵失効→再開→監査ログの整合性',
   await resumeDialog.getByRole('button', { name: '再開する' }).click();
   await expect(admin.getByText('再開しました').first()).toBeVisible();
   await expect(admin.getByRole('row').filter({ hasText: state.name })).toContainText('公開中');
+
+  // 再開しても失効した鍵は復活しない。
+  await admin.goto('/requests');
+  await admin.getByRole('tab', { name: /貸出中/ }).click();
+  const revoked = admin.getByRole('article').filter({ hasText: requestNo });
+  await expect(revoked).toHaveCount(0);
+  await admin.getByRole('tab', { name: /終了・却下/ }).click();
+  await expect(revoked.getByText('失効', { exact: true })).toBeVisible();
+  await expect(revoked.getByRole('button')).toHaveCount(0);
 
   // 監査ログのハッシュ鎖
   await admin.goto('/audit', { waitUntil: 'networkidle' });

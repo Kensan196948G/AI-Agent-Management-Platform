@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', '**/playwright-report/**', '**/test-results/**', '**/*.d.ts', '**/.wrangler/**', '**/.tmp/**', 'apps/edge/public/**'],
+    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', '**/playwright-report/**', '**/playwright-report-sample/**', '**/test-results/**', '**/*.d.ts', '**/.wrangler/**', '**/.tmp/**', 'apps/edge/public/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

@@ -77,6 +77,46 @@ test('利用申請の期間エラーが表示される', async ({ browser }) => 
   await context.close();
 });
 
+test('受払の読込中・403・再試行と期限切れの表示（PC最小幅）', async ({ browser }) => {
+  const context = await contextFor(browser, 'user');
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  // 認証は実際のセッションを使い、時間に依存する期限切れと通信エラーは応答を固定する。
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  let denied = true;
+  await page.route('**/api/leases', (route) => route.fulfill({ json: { leases: [] } }));
+  await page.route('**/api/usage-requests', async (route) => {
+    if (denied) {
+      await waiting;
+      return route.fulfill({ status: 403, json: { error: { message: '閲覧権限がありません' } } });
+    }
+    return route.fulfill({ json: { requests: [{
+      id: 'expired', requestNo: 'REQ-EXPIRED', agentName: '期限確認用', riskLevel: 0,
+      isRequester: true, requesterName: '申請者', department: '検証', purpose: '期限の確認',
+      createdAt: '2025-01-01T00:00:00Z', periodStart: '2025-01-01', periodEnd: '2025-01-02',
+      status: 'approved', lease: { leaseNo: 'LSE-EXPIRED', status: 'expired', expiresAt: '2025-01-02T14:59:59Z' },
+    }] } });
+  });
+  await page.goto('/requests');
+  await expect(page.getByText('受払の情報を読み込み中...')).toBeVisible();
+  release();
+  await expect(page.getByRole('alert')).toContainText('HTTP 403');
+  denied = false;
+  await page.getByRole('button', { name: '再試行' }).click();
+  const active = page.getByRole('tab', { name: /貸出中/ });
+  await expect(active.locator('.count')).toHaveText('0');
+  await active.click();
+  await expect(page.getByText('貸出中の申請はありません')).toBeVisible();
+  const closed = page.getByRole('tab', { name: /終了・却下/ });
+  await expect(closed.locator('.count')).toHaveText('1');
+  await closed.click();
+  const expired = page.getByRole('article').filter({ hasText: 'REQ-EXPIRED' });
+  await expect(expired.getByText('期限切れ', { exact: true })).toBeVisible();
+  await expect(expired.getByRole('button')).toHaveCount(0);
+  await context.close();
+});
+
 test('キーボードだけでログインからダッシュボードへ到達できる', async ({ page }) => {
   await page.goto('/login', { waitUntil: 'networkidle' });
   await page.getByRole('radio', { name: /佐藤 基盤/ }).focus();

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
@@ -80,6 +81,55 @@ test('DBのデータがサンプルUIに表示され、監査ログの検証が�
   expect(errors).toEqual([]);
 });
 
+test('DB版は前の画面状態を読まず保存もせず、原本とテーマ設定を維持する', async ({ page, request }) => {
+  const raw = await request.get('/raw');
+  // 保存済みの旧データを削除せず、配信した原本からの読み取りを遮断する。
+  for (const path of ['/raw', '/raw.html']) {
+    await page.goto(path);
+    await expect(page.locator('#nav [data-r="dash"]')).toHaveCount(1);
+    expect(await page.evaluate(() => {
+      try { localStorage.getItem('aamp-demo-v2'); return false; }
+      catch (error) { return error instanceof DOMException && error.name === 'SecurityError'; }
+    })).toBe(true);
+  }
+  expect((await raw.body()).equals(readFileSync(new URL('../sample/index.html', import.meta.url)))).toBe(true);
+  await page.addInitScript(() => {
+    localStorage.setItem('aamp-demo-v2', 'offline-only');
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      if (key === 'aamp-demo-v2') document.documentElement.dataset.readOffline = 'yes';
+      return get.call(this, key);
+    };
+  });
+  const errors = await openApp(page);
+  await page.locator('#themeb').click();
+  // 原本の保存周期（2.5秒）を越えても、DBの状態で原本用のデータを上書きしない。
+  await page.waitForTimeout(2700);
+  expect(await page.evaluate(() => document.documentElement.dataset.readOffline)).toBeUndefined();
+  expect(await page.evaluate(() => localStorage['aamp-demo-v2'])).toBe('offline-only');
+  expect(await page.evaluate(() => localStorage['aamp-theme'])).toMatch(/^(dark|light)$/);
+  expect(errors).toEqual([]);
+});
+
+test('認証モードが不明な応答ではデモログインもDB参照も行わない', async ({ page }) => {
+  let attempts = 0;
+  const otherCalls: string[] = [];
+  await page.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path !== '/api/auth/demo-users') {
+      otherCalls.push(path);
+      return route.abort();
+    }
+    attempts++;
+    if (attempts === 1) return route.fulfill({ contentType: 'text/html', body: '<html></html>' });
+    return route.fulfill({ json: attempts === 2 ? {} : { demo: 'true' } });
+  });
+  await page.goto('/');
+  await expect(page.getByText(/認証モードを確認できません/)).toBeVisible();
+  expect(attempts).toBe(3);
+  expect(otherCalls).toEqual([]);
+});
+
 test('S04 セキュリティ審査の承認がDBに反映される', async ({ page, request }) => {
   await openApp(page);
   await switchRole(page, 'sec');
@@ -153,6 +203,46 @@ test('S02→S05 利用申請・承認・鍵発行がDBに反映される', async
   expect(saved?.lease?.status).toBe('active');
 });
 
+test('S09 全体停止の取消と停止処理中の再選択で重複送信せず、失敗時は停止完了を表示しない', async ({ page }) => {
+  const errors = await openApp(page);
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/agents/*/suspend', async (route) => {
+    calls++;
+    await gate;
+    await route.fulfill({ status: 409, json: { error: { message: '停止処理を拒否しました' } } });
+  });
+  await page.locator('#nav [data-r="kill"]').click();
+  const stop = page.locator('[data-act="doKill"]');
+  const rows = page.locator('[data-act="killSel"]').filter({ hasText: '稼働中' });
+  await rows.first().click();
+  await page.locator('[data-act="killScope"][data-v="all"]').click();
+  await page.locator('#kreason').fill('E2E: 確認後キャンセル');
+  await stop.click();
+  await page.locator('#modal [data-act="closeModal"]').click();
+  await expect(page.locator('#cfok')).toHaveCount(0);
+  expect(calls).toBe(0);
+
+  await page.locator('[data-act="killScope"][data-v="ver"]').click();
+  await page.locator('#kreason').fill('E2E: 同じ版を停止するテスト');
+  const sent = page.waitForRequest('**/api/agents/*/suspend');
+  await stop.click();
+  expect((await sent).postDataJSON().scope).toBe('version');
+  await expect(stop).toBeDisabled();
+  await rows.nth(1).click();
+  await expect(stop).toBeDisabled();
+  release();
+  await expect(page.getByText(/停止処理を拒否しました/)).toBeVisible();
+  await expect(stop).toBeEnabled();
+  // 原本の模擬停止（520ms × 5段階）が後から完了扱いにしないことを確認。
+  await page.waitForTimeout(3000);
+  expect(calls).toBe(1);
+  await expect(page.locator('#view .kres')).toHaveCount(0);
+  await expect(page.locator('#toasts')).not.toContainText('停止しました');
+  expect(errors).toEqual([]);
+});
+
 test('S09 緊急停止がDBに反映される', async ({ page, request }) => {
   await openApp(page);
   await switchRole(page, 'admin');
@@ -164,8 +254,11 @@ test('S09 緊急停止がDBに反映される', async ({ page, request }) => {
   await page.getByText('緊急停止').first().click();
   await page.waitForTimeout(500);
   await page.locator('#kreason').fill('E2E: DBブリッジ経由の緊急停止');
+  const response = page.waitForResponse('**/api/agents/*/suspend');
   await page.locator('[data-act="doKill"]').first().click();
-  await page.waitForTimeout(2500);
+  const { result } = await (await response).json();
+  await expect(page.locator('#db-stop-status')).toContainText(`対象 1体・失効した鍵 ${result.revokedLeases}件`);
+  await expect(page.locator('[data-act="killSel"][data-id="AGT-2026-0002"]')).toContainText('停止中');
 
   const agent = await findAgent(request, '工事日報の週次要約');
   expect(agent.status).toBe('suspended');
@@ -376,6 +469,7 @@ test('S09 全体停止は確認後にDBへ反映される', async ({ page, reque
   // 確認ダイアログで実行するまではDBを変更しない。
   expect((await agentStatuses(request)).some((agent) => agent.status === 'published')).toBe(true);
   await page.locator('#cfok').click();
+  await expect(page.locator('#db-stop-status')).toContainText('停止完了（全体）');
   await expect
     .poll(async () => (await agentStatuses(request)).filter((agent) => agent.status === 'published').length)
     .toBe(0);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../src/config';
-import { createTestContext, resetDatabase, type TestContext } from './helpers';
+import { createTestContext, seedTestUsersAndMasters, type TestContext } from './helpers';
 
 let ctx: TestContext;
 const original = { nodeEnv: config.nodeEnv, max: config.loginRateLimitMax };
@@ -10,7 +10,7 @@ beforeAll(async () => {
   config.nodeEnv = 'development';
   config.loginRateLimitMax = 3;
   ctx = await createTestContext();
-  await resetDatabase(ctx.pool);
+  await seedTestUsersAndMasters(ctx.pool);
 });
 afterAll(async () => {
   Object.assign(config, { nodeEnv: original.nodeEnv, loginRateLimitMax: original.max });

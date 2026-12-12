@@ -42,6 +42,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
+      - name: テスト用の既存データを一括消去しない
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          tests = list(pathlib.Path('apps/api/test').glob('**/*.ts'))
+          if not tests or any(re.search(r'\btruncate\b|\bdrop\s+(database|schema|table)\b', f.read_text(), re.I) for f in tests):
+              raise SystemExit('テストの初期化手順を確認してください')
+          PY
       - run: pnpm test
       - run: pnpm build
       - name: Migration / Seed / DB検証（空DB）
@@ -106,6 +114,19 @@ jobs:
           done
           curl -fsS http://127.0.0.1:19762/api/health
           pnpm --filter @agenthub/web test:e2e:sample
+      - name: コンソール E2E（独立した空DB）
+        env:
+          PGDATABASE: agenthub_console
+          API_PROXY_TARGET: http://127.0.0.1:19761
+        run: |
+          unset DATABASE_URL
+          createdb agenthub_console
+          pnpm db:migrate
+          pnpm db:seed
+          PORT=19761 LOGIN_RATE_LIMIT_MAX=1000 LOG_LEVEL=warn \
+            CORS_ORIGINS=http://127.0.0.1:19751 pnpm --filter @agenthub/api start &
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:19761/api/health
+          pnpm test:e2e
 
   security:
     runs-on: ubuntu-latest

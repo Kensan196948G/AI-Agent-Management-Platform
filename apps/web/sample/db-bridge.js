@@ -213,8 +213,8 @@
   }
 
   function ensure(role) {
-    if (sessionRole === role) return Promise.resolve();
     if (MODE === 'unknown') return Promise.reject(new Error('サーバーの状態を確認中です。しばらくしてから操作してください'));
+    if (sessionRole === role) return Promise.resolve();
     if (MODE === 'production') {
       // 本番ではデモPINを使わない。ロールの切替はログインし直してもらう。
       return Promise.reject(new Error('ロールを切り替えるにはログインし直してください'));
@@ -477,6 +477,9 @@
   function applyProductionView() {
     setTabIcon();
     watchSampleText();
+    // サンプルは選択変更でも #view を丸ごと描き直す。
+    new MutationObserver(renderStopState).observe(document.getElementById('view'), { childList: true });
+    renderStopState();
     if (!document.getElementById('db-bridge-style')) {
       var style = document.createElement('style');
       style.id = 'db-bridge-style';
@@ -568,6 +571,7 @@
           /* noop */
         });
       });
+    return queue;
   }
 
   function parsePeriod(text) {
@@ -663,11 +667,15 @@
   /** モードを判定する。判定できないまま demo として動くと、本番でデモPINのログインを試してしまうため止める。 */
   function detectMode(attempt) {
     var tries = attempt || 1;
-    return api('/api/auth/demo-users').then(
-      function (data) {
-        MODE = data && data.demo === false ? 'production' : 'demo';
-      },
-      function (error) {
+    return api('/api/auth/demo-users')
+      .then(function (data) {
+        if (!data || typeof data.demo !== 'boolean') {
+          MODE = 'unknown';
+          throw new Error('認証モードを確認できません');
+        }
+        MODE = data.demo ? 'demo' : 'production';
+      })
+      .catch(function (error) {
         // 起動時の判定に失敗した 5xx は、中継の失敗でなくてもAPIを使えない状態として案内する。
         if (error && error.status >= 500) noteOutage();
         if (tries >= 3) {
@@ -683,8 +691,7 @@
         }).then(function () {
           return detectMode(tries + 1);
         });
-      },
-    );
+      });
   }
 
   function loadAll() {
@@ -944,38 +951,83 @@
   }
 
   /* ---------- 緊急停止（S09） ---------- */
+  var stopPending = false;
+  var stopResult = '';
+
+  /** 原本の模擬進捗・所要秒数・通知は使わず、停止APIで確認できた内容だけを表示する。 */
+  function renderStopState() {
+    var button = document.querySelector('#view [data-act="doKill"]');
+    if (!button) return;
+    if (stopPending && !button.disabled) {
+      button.disabled = true;
+      button.setAttribute('data-stop-pending', '');
+    } else if (!stopPending && button.hasAttribute('data-stop-pending')) {
+      button.disabled = false;
+      button.removeAttribute('data-stop-pending');
+    }
+    var status = document.getElementById('db-stop-status');
+    if (!status) {
+      var panel = document.querySelector('#view #ks-0').closest('.card');
+      status = document.createElement('div');
+      status.id = 'db-stop-status';
+      status.setAttribute('role', 'status');
+      panel.replaceChildren(panel.querySelector('.ch'), status);
+    }
+    status.className = stopResult ? 'kres' : 'note';
+    status.textContent = stopResult || (stopPending ? '停止を処理しています…' : '停止すると対象への新規貸出を停止し、有効な鍵を失効させます。');
+  }
+
   function suspend(agent, scope, reason) {
+    if (stopPending) return;
+    stopPending = true;
+    stopResult = '';
+    renderStopState();
     run(function () {
       return api('/api/agents/' + agent._dbId + '/suspend', {
         method: 'POST',
         body: { scope: scope, reason: reason },
-      }).then(refresh);
+      }).then(function (data) {
+        var result = data && data.result;
+        if (!result || !Array.isArray(result.suspended) ||
+            !result.suspended.some(function (item) { return item && item.id === agent._dbId; }) ||
+            !Number.isInteger(result.revokedLeases) || result.revokedLeases < 0) {
+          throw new Error('停止結果を確認できません。対象の状態を確認してください');
+        }
+        var label = scope === 'all' ? '全体' : agent.id + (scope === 'version' ? '（同じ版）' : '');
+        stopResult = '停止完了（' + label + '）・対象 ' + result.suspended.length + '体・失効した鍵 ' + result.revokedLeases + '件';
+        S.ui.killReason = '';
+        return refresh().catch(function () {
+          toastError('停止は完了しましたが一覧を更新できません。再読み込みしてください', true);
+        });
+      });
+    }).finally(function () {
+      stopPending = false;
+      renderStopState();
     });
   }
   var originalKill = ACT.doKill;
   ACT.doKill = function () {
-    var reasonEl = document.getElementById('kreason');
-    var reason = reasonEl ? reasonEl.value.trim() : '';
+    if (stopPending) return;
+    var reason = fieldValue('kreason');
     var scope = S.ui.killScope;
     var agent = agentByDisplay(S.ui.killSel);
-    var result = originalKill.apply(this, arguments);
-    if (!reason) return result;
     if (scope === 'all') {
-      // 全体停止は確認ダイアログの「実行する」で初めて確定する。
-      var confirmButton = document.getElementById('cfok');
       var target = S.agents.filter(function (item) {
         return item.status === '稼働中' && item._dbId;
       })[0];
-      if (!confirmButton || !target) return result;
-      var proceed = confirmButton.onclick;
+      if (!target) return warn('停止できる稼働中のエージェントがありません');
+      // 全体停止のみ原本の確認画面を利用する。確定後の模擬停止は実行しない。
+      originalKill.apply(this, arguments);
+      var confirmButton = document.getElementById('cfok');
+      if (!confirmButton) return;
       confirmButton.onclick = function () {
-        proceed.apply(this, arguments);
+        ACT.closeModal();
         suspend(target, 'all', reason);
       };
-      return result;
+      return;
     }
-    if (agent && agent._dbId) suspend(agent, scope === 'ver' ? 'version' : 'agent', reason);
-    return result;
+    if (!agent || !agent._dbId) return warn('停止対象のデータを確認できません。再読み込みしてください');
+    suspend(agent, scope === 'ver' ? 'version' : 'agent', reason);
   };
 
   var originalSimAnom = ACT.simAnom;
@@ -1061,7 +1113,8 @@
   });
   guard('doKill', function () {
     var reason = fieldValue('kreason');
-    return reason && reason.length < 5 ? '停止理由は5文字以上で記入してください' : '';
+    if (reason.length < 5) return '停止理由は5文字以上で記入してください';
+    return reason.length > 500 ? '停止理由は500文字以内で記入してください' : '';
   });
   guard('stReject', function () {
     var comment = String(S.ui.stCm || '').trim();

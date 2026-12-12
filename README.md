@@ -12,8 +12,8 @@
 ![React](https://img.shields.io/badge/React_+_Vite-61DAFB?logo=react&logoColor=black)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?logo=postgresql&logoColor=white)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare_Workers-F38020?logo=cloudflare&logoColor=white)
-![tests](https://img.shields.io/badge/自動テスト-60_件-success)
-![e2e](https://img.shields.io/badge/E2E-27_件-success)
+![tests](https://img.shields.io/badge/自動テスト-68_件-success)
+![e2e](https://img.shields.io/badge/E2E-31_件-success)
 
 **全社のAIエージェントを1つの台帳で管理し、「作る・配る・縛る・見張る・止める」を安全に回す基盤**
 
@@ -110,7 +110,7 @@ timeline
 | エージェント開発者 | 🛠 | 工房でエージェントを作成・提出・再提出（自分の提出は審査できない） |
 | セキュリティ担当 | 🛡 | L2以上のセキュリティ審査、L4 最終承認の2人目、緊急停止（1体・同一版） |
 | 承認者 | ✅ | 業務部門としての承認（登録・利用申請。利用申請は L1 まで） |
-| 利用者 | 🙋 | カタログからの利用申請・鍵の受け取りと返却、L3以上の試験運用の評価 |
+| 利用者 | 🙋 | カタログからの利用申請・借りた鍵の返却、L3以上の試験運用の評価 |
 | 監査担当 | 🔍 | 監査ログの閲覧・改ざん検知・CSV出力（変更はできない） |
 
 > 🔒 **職務分離**: 提出した本人は審査できません。ロールが違う審査は 403 で拒否されます。
@@ -164,13 +164,20 @@ sequenceDiagram
     H->>L: 申請を記録
     H-->>A: 承認待ちに表示
     A->>H: 承認（L2以上は基盤管理者）
-    H->>H: 短期鍵を発行（保存はハッシュのみ）
-    H-->>U: 鍵を一度だけ表示
+    H->>H: 短期鍵を発行（ハッシュと識別用の先頭部分を保存）
+    H-->>A: コンソールで発行時に一度だけ鍵を表示
     H->>L: 承認・貸出を記録
     U->>H: 利用後に返却
     H->>L: 返却を記録
     Note over H,L: 緊急停止すると、そのエージェントの鍵はすべて失効
 ```
+
+| 操作 | 確認する場所 |
+| --- | --- |
+| 🔑 発行した鍵の確認 | コンソールの承認直後だけ表示。主WebUIでは表示されません |
+| ↩️ 返却 | コンソールの「貸出中」から申請者本人か基盤管理者が操作 |
+| 🛑 停止 | 主WebUIにAPIが確定した停止対象数と失効件数を表示。エラー時は状態を確認してから再試行 |
+| 📋 履歴 | 失効・期限切れ・返却は「終了・却下」で確認。再開しても失効した鍵は復活しません |
 
 ### 🖼 画面イメージ
 
@@ -390,7 +397,7 @@ PIN は全員 `1234`（デモ専用）。本番には共通PINのアカウント
 
 ```mermaid
 flowchart LR
-    PR["🔀 Pull Request"] --> V["verify<br/>typecheck・lint・test 60<br/>build・Worker dry-run<br/>DB 移行・検証<br/>バックアップ→復元→検証<br/>暗号化の往復<br/>主WebUI E2E 17"]
+    PR["🔀 Pull Request"] --> V["verify<br/>typecheck・lint・test 68<br/>build・Worker dry-run<br/>DB 移行・検証<br/>バックアップ→復元→検証<br/>暗号化の往復<br/>主WebUI E2E 20・コンソール 11"]
     PR --> S["security<br/>pnpm audit（high）<br/>gitleaks（全履歴）"]
     V & S --> M{"必須チェック<br/>すべて成功"}
     M -- yes --> MAIN["✅ main へ自動マージ"]
@@ -402,11 +409,13 @@ flowchart LR
 ```bash
 pnpm typecheck
 pnpm lint
-pnpm test                                    # 60件（ドメイン・API・整合性と参照範囲・ログイン制限・本番設定）
+pnpm test                                    # 68件（ドメイン・API・整合性と参照範囲・ログイン制限・本番設定）
 pnpm build                                   # コンソール + 本番 Worker のビルドと wrangler dry-run
-pnpm --filter @agenthub/web test:e2e         # コンソール E2E 10件（API/Web の起動が必要）
-pnpm --filter @agenthub/web test:e2e:sample  # 主WebUI × DB ブリッジ E2E 17件
+pnpm --filter @agenthub/web test:e2e         # コンソール E2E 11件（API/Web の起動が必要）
+pnpm --filter @agenthub/web test:e2e:sample  # 主WebUI × DB ブリッジ E2E 20件
 ```
+
+API試験は使い捨ての専用DB `agenthub_test` で実行します。試験ごとに独立したスキーマを作ります。既存の表は初期化せず、試験後もスキーマを残すため、継続利用には一時環境のCIを推奨します。[12月12日の変更と検証](docs/verification/2026-12-12-mvp.md)
 
 検証記録は [docs/verification/](docs/verification/) にあります（本番受入・運用強化・リリース前確認・E2E・DB 復旧など）。
 

@@ -13,6 +13,7 @@ const executablePath = process.env.CHROME_PATH ?? (existsSync(localChrome) ? loc
  */
 export default defineConfig({
   testDir: './e2e-sample',
+  outputDir: './test-results/sample',
   timeout: 120_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,

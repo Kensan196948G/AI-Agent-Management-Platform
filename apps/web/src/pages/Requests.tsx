@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ROLE_LABEL, type LeaseView, type UsageRequestView } from '@agenthub/shared';
+import { ROLE_LABEL, USAGE_STATUS_LABEL, type LeaseStatus, type LeaseView, type UsageRequestView } from '@agenthub/shared';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { useFetch } from '../hooks';
@@ -11,21 +11,28 @@ import { useToast } from '../toast';
 
 type Tab = 'pending' | 'active' | 'closed';
 
-const STATUS_TONE: Record<string, string> = {
-  pending: 'amber',
-  approved: 'green',
-  rejected: 'red',
-  returned: 'slate',
-  cancelled: 'slate',
+const LEASE_LABEL: Record<LeaseStatus, string> = {
+  active: '有効',
+  revoked: '失効',
+  expired: '期限切れ',
+  returned: '返却済み',
 };
 
-const STATUS_TEXT: Record<string, string> = {
-  pending: '承認待ち',
-  approved: '貸出中',
-  rejected: '却下',
-  returned: '返却済み',
-  cancelled: '取消',
-};
+// 承認は申請の履歴。貸出中かどうかは、その申請で発行した鍵の状態で決まる。
+function requestTab(request: UsageRequestView): Tab {
+  if (request.status === 'pending') return 'pending';
+  if (request.status === 'approved' && request.lease?.status === 'active') return 'active';
+  return 'closed';
+}
+
+function RequestBadge({ request }: { request: UsageRequestView }) {
+  const { status, lease } = request;
+  if (status === 'approved' && lease?.status !== 'active') {
+    return <Badge tone={lease?.status === 'revoked' ? 'red' : 'slate'}>{lease ? LEASE_LABEL[lease.status] : '承認済み（貸出なし）'}</Badge>;
+  }
+  const tone = { pending: 'amber', approved: 'green', rejected: 'red', returned: 'slate', cancelled: 'slate' };
+  return <Badge tone={tone[status]}>{USAGE_STATUS_LABEL[status]}</Badge>;
+}
 
 export function RequestsPage() {
   const { user } = useAuth();
@@ -39,19 +46,15 @@ export function RequestsPage() {
   const [keyInfo, setKeyInfo] = useState<{ plainKey: string; lease: LeaseView } | null>(null);
   const [leaseTarget, setLeaseTarget] = useState<{ lease: LeaseView; action: 'return' | 'revoke' } | null>(null);
 
-  const requests = data?.requests ?? [];
   const leases = data?.leases ?? [];
+  const grouped: Record<Tab, UsageRequestView[]> = { pending: [], active: [], closed: [] };
+  for (const request of data?.requests ?? []) grouped[requestTab(request)].push(request);
   const tabs: Array<{ key: Tab; label: string; count: number }> = [
-    { key: 'pending', label: '承認待ち', count: requests.filter((request) => request.status === 'pending').length },
-    { key: 'active', label: '貸出中', count: requests.filter((request) => request.status === 'approved').length },
-    { key: 'closed', label: '返却・却下', count: requests.filter((request) => request.status === 'returned' || request.status === 'rejected').length },
+    { key: 'pending', label: '承認待ち', count: grouped.pending.length },
+    { key: 'active', label: '貸出中', count: grouped.active.length },
+    { key: 'closed', label: '終了・却下', count: grouped.closed.length },
   ];
-
-  const visible = requests.filter((request) => {
-    if (tab === 'pending') return request.status === 'pending';
-    if (tab === 'active') return request.status === 'approved';
-    return request.status === 'returned' || request.status === 'rejected';
-  });
+  const visible = grouped[tab];
 
   const canDecide = (request: UsageRequestView): { allowed: boolean; reason?: string } => {
     if (!user) return { allowed: false };
@@ -98,7 +101,7 @@ export function RequestsPage() {
       {visible.length === 0 ? (
         <EmptyState
           icon="requests"
-          title={tab === 'pending' ? '承認待ちの申請はありません' : tab === 'active' ? '貸出中の申請はありません' : '返却・却下の申請はありません'}
+          title={tab === 'pending' ? '承認待ちの申請はありません' : tab === 'active' ? '貸出中の申請はありません' : '終了・却下された申請はありません'}
           description="カタログから利用申請すると、ここに表示されます。"
           action={<Link to="/catalog" className="btn sm">カタログへ</Link>}
         />
@@ -112,7 +115,7 @@ export function RequestsPage() {
             <article key={request.id} className="card">
               <div className="card-head">
                 <span className="mono">{request.requestNo}</span>
-                <Badge tone={STATUS_TONE[request.status] ?? 'slate'}>{STATUS_TEXT[request.status] ?? request.status}</Badge>
+                <RequestBadge request={request} />
                 <div className="sp" />
                 <LevelBadge level={request.riskLevel} />
               </div>
@@ -130,7 +133,7 @@ export function RequestsPage() {
                   <div className="alert info" style={{ marginTop: 10 }}>
                     <Icon name="key" size={15} />
                     <span>
-                      {lease.leaseNo} / 鍵 {lease.keyPrefix}… / {lease.status === 'active' ? '有効' : lease.status === 'revoked' ? '失効' : lease.status === 'returned' ? '返却済み' : '期限切れ'}
+                      {lease.leaseNo} / 鍵 {lease.keyPrefix}… / {LEASE_LABEL[lease.status]}
                       <br />
                       期限: {fmtDateTime(lease.expiresAt)}
                     </span>
@@ -167,9 +170,11 @@ export function RequestsPage() {
                   <div className="row" style={{ marginTop: 10 }}>
                     {lease.status === 'active' ? (
                       <>
-                        <button type="button" className="btn sm" onClick={() => setLeaseTarget({ lease, action: 'return' })}>
-                          返却する
-                        </button>
+                        {request.isRequester || user?.role === 'admin' ? (
+                          <button type="button" className="btn sm" onClick={() => setLeaseTarget({ lease, action: 'return' })}>
+                            返却する
+                          </button>
+                        ) : null}
                         {user?.role === 'admin' || user?.role === 'security' ? (
                           <button type="button" className="btn sm danger" onClick={() => setLeaseTarget({ lease, action: 'revoke' })}>
                             鍵を失効
@@ -280,7 +285,7 @@ export function RequestsPage() {
                     <td className="small">{fmtDateTime(lease.expiresAt)}</td>
                     <td>
                       <Badge tone={lease.status === 'active' ? 'green' : lease.status === 'revoked' ? 'red' : 'slate'}>
-                        {lease.status === 'active' ? '有効' : lease.status === 'revoked' ? '失効' : lease.status === 'returned' ? '返却済み' : '期限切れ'}
+                        {LEASE_LABEL[lease.status]}
                       </Badge>
                     </td>
                   </tr>

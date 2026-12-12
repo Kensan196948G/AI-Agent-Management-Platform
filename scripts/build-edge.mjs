@@ -30,8 +30,10 @@ fs.writeFileSync(path.join(OUT, 'index.html'), injectBridge(raw));
 fs.copyFileSync(BRIDGE_FILE, path.join(OUT, 'db-bridge.js'));
 fs.copyFileSync(FAVICON_FILE, path.join(OUT, 'favicon.svg'));
 
-execFileSync('pnpm', ['--filter', '@agenthub/web', 'exec', 'vite', 'build', '--outDir', path.join(OUT, 'console'), '--emptyOutDir'], {
-  cwd: ROOT,
+// Windows では pnpm.cmd を直接 execFileSync できないため、Web 側の Vite を Node で実行する。
+const web = path.join(ROOT, 'apps/web');
+execFileSync(process.execPath, [path.join(web, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', path.join(OUT, 'console'), '--emptyOutDir'], {
+  cwd: web,
   stdio: 'inherit',
   env: { ...process.env, VITE_BASE: '/console/' },
 });
