@@ -13,7 +13,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?logo=postgresql&logoColor=white)
 ![Cloudflare](https://img.shields.io/badge/Cloudflare_Workers-F38020?logo=cloudflare&logoColor=white)
 ![tests](https://img.shields.io/badge/自動テスト-68_件-success)
-![e2e](https://img.shields.io/badge/E2E-31_件-success)
+![e2e](https://img.shields.io/badge/E2E-41_件-success)
 
 **全社のAIエージェントを1つの台帳で管理し、「作る・配る・縛る・見張る・止める」を安全に回す基盤**
 
@@ -397,7 +397,7 @@ PIN は全員 `1234`（デモ専用）。本番には共通PINのアカウント
 
 ```mermaid
 flowchart LR
-    PR["🔀 Pull Request"] --> V["verify<br/>typecheck・lint・test 68<br/>build・Worker dry-run<br/>DB 移行・検証<br/>バックアップ→復元→検証<br/>暗号化の往復<br/>主WebUI E2E 20・コンソール 11"]
+    PR["🔀 Pull Request"] --> V["verify<br/>typecheck・lint・test 68<br/>build・Worker dry-run<br/>DB 移行・検証<br/>バックアップ→復元→検証<br/>暗号化の往復<br/>主WebUI E2E 26・コンソール 15"]
     PR --> S["security<br/>pnpm audit（high）<br/>gitleaks（全履歴）"]
     V & S --> M{"必須チェック<br/>すべて成功"}
     M -- yes --> MAIN["✅ main へ自動マージ"]
@@ -411,11 +411,13 @@ pnpm typecheck
 pnpm lint
 pnpm test                                    # 68件（ドメイン・API・整合性と参照範囲・ログイン制限・本番設定）
 pnpm build                                   # コンソール + 本番 Worker のビルドと wrangler dry-run
-pnpm --filter @agenthub/web test:e2e         # コンソール E2E 11件（API/Web の起動が必要）
-pnpm --filter @agenthub/web test:e2e:sample  # 主WebUI × DB ブリッジ E2E 20件
+pnpm --filter @agenthub/web test:e2e         # コンソール E2E 15件（API/Web の起動が必要）
+pnpm --filter @agenthub/web test:e2e:sample  # 主WebUI × DB ブリッジ E2E 26件
 ```
 
 API試験は使い捨ての専用DB `agenthub_test` で実行します。試験ごとに独立したスキーマを作ります。既存の表は初期化せず、試験後もスキーマを残すため、継続利用には一時環境のCIを推奨します。[12月12日の変更と検証](docs/verification/2026-12-12-mvp.md)
+
+🔎 [申請先の照合と提出・承認の失敗時に関する回帰試験](docs/verification/2026-12-12-p1.md) では、応答順を逆転させて実際の申請先を確認し、競合時の誤通知も監視します。
 
 検証記録は [docs/verification/](docs/verification/) にあります（本番受入・運用強化・リリース前確認・E2E・DB 復旧など）。
 

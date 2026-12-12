@@ -639,3 +639,234 @@ test('APIに接続できない(通信失敗)ときも案内を出し、復旧す
   expect(errors).toEqual([]);
 });
 
+// 初期Seedの件数確認・全体停止の後に実行。工房では試験ごとに新規の審査案件を作る。
+// 受払では未決裁のL2申請を参照し、競合応答をブラウザ側で再現するため決裁は確定しない。
+test.describe('主WebUIの提出・審査・受払の整合性', () => {
+  test.beforeEach(async ({ page }) => {
+    await openApp(page);
+  });
+
+  async function refreshed(page: Page, action: () => Promise<unknown>) {
+    const next = page.waitForResponse('**/api/sample/bootstrap');
+    await action();
+    const response = await next;
+    expect(response.status()).toBe(200);
+    const { generatedAt, source } = await response.json();
+    expect(source).toBe('db');
+    // 再描画が終わるまで待つ。原本の状態や選択項目は書き換えない。
+    await page.waitForFunction((at) =>
+      (window as unknown as { __DB?: { generatedAt: string } }).__DB?.generatedAt === at, generatedAt);
+  }
+
+  async function switchTo(page: Page, role: 'dev' | 'user' | 'sec' | 'approver' | 'admin') {
+    if (await page.locator('#role').inputValue() !== role) {
+      await refreshed(page, () => page.selectOption('#role', role));
+    }
+  }
+
+  const purpose = '規程や設定に関する問い合わせを根拠付きの案内で効率化する';
+  const instructions = '登録された規程文書と機器の設定だけを参照し、回答には参照元を明記してください。';
+  const prohibitions = '設定変更と外部への送信を禁止します。';
+
+  async function fillWorkshop(page: Page) {
+    const name = '[E2E-P1] 規程案内 ' + Date.now();
+    await switchTo(page, 'dev');
+    await page.locator('#nav [data-r="lab"]').click();
+    const wizard = page.locator('#wzb');
+    const next = wizard.locator('[data-act="wzNext"]');
+    const field = (key: string) => wizard.locator(`[data-in="wz.${key}"]`);
+    await wizard.locator('[data-act="wzTpl"][data-k="qa"]').click();
+    await next.click();
+    await field('name').fill(name);
+    await field('dept').selectOption({ label: '情報システム' });
+    await field('owner').fill('架空の責任者');
+    await field('deputy').fill('架空の代理担当');
+    await field('purpose').fill(purpose);
+    await field('scope').selectOption({ label: '本部内' });
+    await field('model').selectOption({ label: '会社承認モデル（高精度・長文向け）' });
+    await next.click();
+    await field('instr').fill(instructions);
+    await field('rules').fill(prohibitions);
+    await wizard.locator('[data-act="wzKnow"][data-k="安全衛生マニュアル"]').click();
+    await next.click();
+    await wizard.locator('[data-act="wzTool"][data-t="機器設定の読み取り"]').click();
+    await expect(wizard.locator('.ch').filter({ hasText: '現在のリスクレベル' })).toContainText('L2');
+    await next.click();
+    await expect(wizard.locator('[data-act="wzGuard"][data-k="rate"]')).toBeDisabled();
+    await expect(wizard.locator('.tl')).toContainText('セキュリティ審査');
+    await next.click();
+    await wizard.locator('[data-act="runTest"]').click();
+    await expect(wizard.locator('tbody tr')).toHaveCount(6);
+    await expect(wizard).toContainText('提出できます');
+    await next.click();
+    await expect(wizard.locator('.kv')).toContainText(name);
+    await expect(wizard.locator('.kv')).toContainText(purpose);
+    return name;
+  }
+
+  async function readAgent(page: Page, id: string) {
+    const detail = await page.request.get('/api/agents/' + id);
+    expect(detail.status()).toBe(200);
+    return (await detail.json()).agent;
+  }
+
+  async function checkFour(page: Page, action: 'stChk' | 'chk') {
+    const checks = page.locator(`#view [data-act="${action}"]`);
+    await expect(checks).toHaveCount(4);
+    for (let index = 0; index < 4; index++) await checks.nth(index).click();
+  }
+
+  async function submitWorkshop(page: Page, name: string) {
+    const submit = page.locator('[data-act="wzSubmit"]');
+    await expect(submit).toBeEnabled();
+    const submitted = page.waitForResponse('**/api/agents/*/submit');
+    await refreshed(page, () => submit.click());
+    const response = await submitted;
+    expect(response.status()).toBe(200);
+    const { id } = (await response.json()).agent;
+    const saved = await readAgent(page, id);
+    expect(saved).toMatchObject({
+      name, purpose, instructions, prohibitions, department: '情報システム', userScope: 'hq',
+      templateKey: 'qa', modelKey: 'long', ownerName: '架空の責任者', deputyName: '架空の代理担当',
+      status: 'in_review', version: 1, riskLevel: 2, currentStep: 'security',
+      tools: ['device-config-read', 'doc-search', 'shared-folder'],
+      knowledge: ['safety-manual', 'work-rules'], guards: { rate: true, inj: true, cite: true },
+    });
+    expect(saved.sandboxTests).toHaveLength(6);
+    expect(saved.autoChecks).toHaveLength(7);
+    expect(saved.autoChecks.every((check: { status: string }) => check.status === 'pass')).toBe(true);
+    return id as string;
+  }
+
+  // 即時に消える誤通知も検出する。通知内容や認証・貸出情報は保存しない。
+  async function expectConflict(page: Page, action: string, path: string) {
+    await page.locator('#toasts').evaluate((root) => {
+      new MutationObserver((changes) => {
+        for (const change of changes) {
+          for (const node of change.addedNodes) {
+            if (/承認しました|提出しました|差し戻しました|発行しました/.test(node.textContent ?? '')) {
+              root.setAttribute('data-unexpected-success', '');
+            }
+          }
+        }
+      }).observe(root, { childList: true, subtree: true });
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(path, async (route) => {
+      await gate;
+      await route.fulfill({ status: 409, json: { error: { message: '試験用の更新競合' } } });
+    });
+    const conflict = page.waitForResponse(path);
+    const button = page.locator('[data-act="' + action + '"]');
+    await button.click();
+    try {
+      await expect(button).toBeDisabled();
+      if (action === 'wzSubmit') {
+        await page.locator('[data-act="wzGo"]').first().click();
+        await expect(button).toBeVisible();
+      }
+    } finally {
+      release();
+    }
+    expect((await conflict).status()).toBe(409);
+    await expect(page.getByText(/試験用の更新競合/)).toBeVisible();
+    await expect(page.locator('#toasts[data-unexpected-success]')).toHaveCount(0);
+  }
+
+  test('S03 通常操作でL2を提出し、完了画面から同じ審査案件を開ける', async ({ page }) => {
+    const name = await fillWorkshop(page);
+    await switchTo(page, 'user');
+    await expect(page.locator('[data-act="wzSubmit"]')).toBeDisabled();
+    await switchTo(page, 'dev');
+    await submitWorkshop(page, name);
+    const fromList = page.locator('#view .tile[data-act="openFlow"]').filter({ hasText: name });
+    const fromReceipt = page.locator('.wzdone [data-act="openFlow"]');
+    await expect(fromList).toBeVisible();
+    const reviewId = await fromList.getAttribute('data-id');
+    expect(reviewId).toBeTruthy();
+    await expect(fromReceipt).toHaveAttribute('data-id', reviewId!);
+    await fromReceipt.click();
+    await expect(page.locator('.pcard.sel')).toContainText(name);
+    await expect(page.locator('.stepper .cur')).toContainText('セキュリティ審査');
+    await expect(page.locator('[data-act="stApprove"]')).toBeDisabled();
+    await expect(page.locator('[data-act="stReject"]')).toBeDisabled();
+  });
+
+  test('S03 保存競合時に完了扱いせず、入力を保持して再試行できる', async ({ page }) => {
+    const name = await fillWorkshop(page);
+    await expectConflict(page, 'wzSubmit', '**/api/agents');
+    await expect(page.locator('.wzdone')).toHaveCount(0);
+    await expect(page.locator('#wzb .kv')).toContainText(name);
+    await expect(page.locator('#wzb .kv')).toContainText(purpose);
+    await expect(page.locator('[data-act="wzSubmit"]')).toBeEnabled();
+    const result = await page.request.get('/api/agents', { params: { view: 'workshop', q: name } });
+    expect(result.status()).toBe(200);
+    expect((await result.json()).agents).toHaveLength(0);
+  });
+
+  test('S03 下書き保存後の提出だけが失敗しても同じIDで再試行する', async ({ page }) => {
+    const name = await fillWorkshop(page);
+    const saved = page.waitForResponse((r) => r.url().endsWith('/api/agents') && r.request().method() === 'POST');
+    const path = '**/api/agents/*/submit';
+    await expectConflict(page, 'wzSubmit', path);
+    const { id } = await (await saved).json();
+    await expect(page.locator('.wzdone')).toHaveCount(0);
+    await expect(page.locator('[data-act="wzSubmit"]')).toBeEnabled();
+    await page.unroute(path);
+    expect(await submitWorkshop(page, name)).toBe(id);
+    const result = await page.request.get('/api/agents', { params: { view: 'workshop', q: name } });
+    expect((await result.json()).agents).toHaveLength(1);
+  });
+
+  test('S04 審査の競合時に承認完了と通知せず、元の段階を維持する', async ({ page }) => {
+    const name = await fillWorkshop(page);
+    const id = await submitWorkshop(page, name);
+    await switchTo(page, 'sec');
+    await page.locator('#nav [data-r="flow"]').click();
+    await page.locator('[data-act="flowSel"]').filter({ hasText: name }).click();
+    const approve = page.locator('[data-act="stApprove"]');
+    await expect(approve).toBeDisabled();
+    await checkFour(page, 'stChk');
+    await expect(approve).toBeEnabled();
+    await expectConflict(page, 'stApprove', `**/api/agents/${id}/reviews/security/decision`);
+    await expect(page.locator('.stepper .cur')).toContainText('セキュリティ審査');
+    expect((await readAgent(page, id)).currentStep).toBe('security');
+  });
+
+  const requestNo = 'REQ-2026-0002';
+
+  async function pendingL2(page: Page) {
+    const result = await page.request.get('/api/usage-requests');
+    expect(result.status()).toBe(200);
+    const item = (await result.json()).requests.find((r: { requestNo: string }) => r.requestNo === requestNo);
+    expect(item).toMatchObject({ riskLevel: 2, status: 'pending', lease: null });
+    return item.id as string;
+  }
+
+  async function openL2(page: Page) {
+    const id = await pendingL2(page);
+    await page.locator('#nav [data-r="lend"]').click();
+    await page.locator(`[data-act="selReq"][data-id="${requestNo}"]`).click();
+    await checkFour(page, 'chk');
+    return id;
+  }
+
+  test('S05 L2の利用申請は承認者がチェックを終えても承認・却下できない', async ({ page }) => {
+    await switchTo(page, 'approver');
+    await openL2(page);
+    await expect(page.locator('[data-act="approve"]')).toBeDisabled();
+    await expect(page.locator('[data-act="reject"]')).toBeDisabled();
+  });
+
+  test('S05 管理者の決裁が競合したときは発行済みと表示せず承認待ちを保つ', async ({ page }) => {
+    await switchTo(page, 'admin');
+    const id = await openL2(page);
+    await expect(page.locator('[data-act="approve"]')).toBeEnabled();
+    await expectConflict(page, 'approve', `**/api/usage-requests/${id}/decision`);
+    await expect(page.locator('#view .issue')).toHaveCount(0);
+    await expect(page.locator(`[data-act="selReq"][data-id="${requestNo}"]`)).toContainText('審査中');
+    expect(await pendingL2(page)).toBe(id);
+  });
+});
+
