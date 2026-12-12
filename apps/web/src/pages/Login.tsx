@@ -27,7 +27,7 @@ export function LoginPage() {
   // null は未確定（読込中・取得失敗）。demo === true と確定したときだけ共通PINの案内を出す。
   const [demo, setDemo] = useState<boolean | null>(null);
   const [hint, setHint] = useState('');
-  const [selected, setSelected] = useState('admin');
+  const [selected, setSelected] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,6 +43,8 @@ export function LoginPage() {
           if (cancelled) return;
           setOutage(false);
           setDemoUsers(result.users);
+          setSelected(result.users[0]?.login ?? '');
+          setError(result.users.length ? null : '利用可能なアカウントがありません。管理者にお問い合わせください。');
           setDemo(result.demo === true);
           setHint(result.hint ?? '');
         })
@@ -77,6 +79,7 @@ export function LoginPage() {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!selected || busy || pin.length !== 4) return;
     setError(null);
     setBusy(true);
     try {
@@ -182,6 +185,7 @@ export function LoginPage() {
               <label htmlFor="pin">PIN（4桁）</label>
               <input
                 id="pin"
+                disabled={!selected}
                 type="password"
                 className="input pin-input"
                 inputMode="numeric"
@@ -196,7 +200,7 @@ export function LoginPage() {
                 required
               />
             </div>
-            <button type="submit" className="btn primary" disabled={busy || pin.length !== 4}>
+            <button type="submit" className="btn primary" disabled={!selected || busy || pin.length !== 4}>
               {busy ? 'ログイン中...' : 'ログイン'}
             </button>
           </div>

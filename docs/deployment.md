@@ -102,7 +102,7 @@ cd apps/web/sample && npx wrangler pages deploy . --project-name=agenthub-mvp --
 | 公開URL（実値） | `https://agenthub.mirai-dx-platform.com`（独自ドメイン。workers.dev は無効） |
 | Tunnel | `agenthub-prod`（`c9f9f58d-a2d6-4f47-9888-0f432e2dd83c`、ローカル管理、QUIC） |
 | Workers VPC サービス | `agenthub-prod-api`（`01a24151-2f41-74f2-9795-04b4e75b219b`、http 127.0.0.1:19850） |
-| Access アプリ | `agenthub-production`（`d3804eec-b0f8-474b-a31e-85d5c90ff638`、所有者のみ。対象は独自ドメインだけ。無効にした workers.dev を対象に残すと、認証後の戻り先が workers.dev になり画面が出ない） |
+| Access アプリ | `agenthub-production`（`d3804eec-b0f8-474b-a31e-85d5c90ff638`、[指定5アドレス限定](verification/2026-12-12-access.md)。対象は独自ドメインだけ。無効にした workers.dev を対象に残すと、認証後の戻り先が workers.dev になり画面が出ない） |
 | 本番の設定・秘密 | この PC の `~/.config/agenthub/`（700。`prod.env`・`prod-pins.tsv`・`tunnel.json` は 600）。リポジトリには置かない |
 | 起動 | systemd のユーザーサービス `agenthub-prod-api` と `agenthub-prod-tunnel`（PC 起動時と異常終了時に自動で起動。下記「本番の起動と自動起動」） |
 | ログ | `~/.local/state/agenthub/`（`prod-api.log`・`prod-tunnel.log`） |

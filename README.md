@@ -79,7 +79,7 @@ flowchart LR
 
 | | 環境 | URL | 利用者 | データ |
 | :-: | :-- | :-- | :-- | :-- |
-| 🟢 | **本番** | https://agenthub.mirai-dx-platform.com | 管理者のみ（先行利用） | 本番DB（デモデータなし） |
+| 🟢 | **本番** | https://agenthub.mirai-dx-platform.com | 指定5アドレス（既存管理者1・利用者専用4） | 本番DB（デモデータなし） |
 | 🟡 | ステージング（主WebUI） | https://agenthub-mvp.mirai-dx-platform.com | 確認用 | 架空のデモデータ |
 | 🟡 | ステージング（コンソール） | https://agenthub-console.mirai-dx-platform.com | 確認用 | 架空のデモデータ |
 
@@ -418,7 +418,7 @@ pnpm --filter @agenthub/web test:e2e:sample  # 主WebUI × DB ブリッジ E2E 3
 
 API試験は使い捨ての専用DB `agenthub_test` で実行します。試験ごとに独立したスキーマを作ります。既存の表は初期化せず、試験後もスキーマを残すため、継続利用には一時環境のCIを推奨します。[12月12日の変更と検証](docs/verification/2026-12-12-mvp.md)
 
-🔑 [個人認証・貸出・下書き・再開・監査の変更](docs/verification/2026-12-12-release.md) と [Windowsの外形監視](docs/verification/2026-12-12-external-monitor.md) を確認できます。先行利用中のAccess許可対象は1人です。同じ人がロールを切り替えても利用申請を自己決裁できません。
+🔑 [個人認証・貸出・下書き・再開・監査の変更](docs/verification/2026-12-12-release.md) と [Windowsの外形監視](docs/verification/2026-12-12-external-monitor.md) を確認できます。[本番のアクセス設定](docs/verification/2026-12-12-access.md)では、指定した5アドレスに限定しています。既存の管理者は6ロールを維持し、追加4アドレスは利用者のみです。同じアドレスでロールを切り替えても利用申請を自己決裁できません。
 
 📋 [公開カタログの検証記録](docs/verification/2026-12-12-catalog.md) では、6ロールの公開範囲・検索・明細と、利用申請から鍵の返却までを確認しています。
 
