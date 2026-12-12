@@ -5,6 +5,7 @@ test('未ログインではログイン画面に誘導され、誤PINはエラ�
   await page.goto('/audit', { waitUntil: 'networkidle' });
   await expect(page).toHaveURL(/\/login$/);
   await page.getByRole('radio', { name: /佐藤 基盤/ }).click();
+  await expect(page.getByLabel('PIN（4桁）')).toHaveAttribute('type', 'password');
   await page.getByLabel('PIN（4桁）').fill('9999');
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('ログインIDまたはPINが違います');

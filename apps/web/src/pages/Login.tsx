@@ -182,6 +182,7 @@ export function LoginPage() {
               <label htmlFor="pin">PIN（4桁）</label>
               <input
                 id="pin"
+                type="password"
                 className="input pin-input"
                 inputMode="numeric"
                 autoComplete="off"
