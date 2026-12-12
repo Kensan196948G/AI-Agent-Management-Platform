@@ -30,7 +30,17 @@ export function injectBridge(rawHtml) {
   if (memoryOnly === rawHtml || memoryOnly.includes('aamp-demo-v2') || /\bKEY\b/.test(memoryOnly)) {
     throw new Error('could not isolate offline sample storage');
   }
-  const injected = memoryOnly.replace('</body>', `  ${BRIDGE_TAG}\n</body>`);
-  if (injected === memoryOnly) throw new Error('could not inject db-bridge.js (no </body>)');
+  // 原本のスコープ内で、初回描画前にDB用のカタログと受払表示を登録する。
+  const boot = "if(!location.hash)location.hash='#/dash';";
+  const catalog = fs.readFileSync(path.join(SAMPLE_DIR, 'db-catalog.js'), 'utf8');
+  const style = fs.readFileSync(path.join(SAMPLE_DIR, 'db-catalog.css'), 'utf8');
+  if (memoryOnly.split(boot).length !== 2 || !memoryOnly.includes('</head>')) {
+    throw new Error('could not locate sample catalog injection points');
+  }
+  const dbView = memoryOnly
+    .replace(boot, () => catalog + '\n' + boot)
+    .replace('</head>', () => '<style>' + style + '</style></head>');
+  const injected = dbView.replace('</body>', `  ${BRIDGE_TAG}\n</body>`);
+  if (injected === dbView) throw new Error('could not inject db-bridge.js (no </body>)');
   return injected;
 }

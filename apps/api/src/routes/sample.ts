@@ -169,6 +169,13 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
     const visibleRows = agentRows.rows.filter((row) => row.status !== 'draft' && accessAllowed(row, user));
     const agents = visibleRows.map((row) => {
       const meta = TEMPLATE_META[row.template_key] ?? TEMPLATE_META.blank;
+      const guards = {
+        pii: Boolean(row.guards?.pii),
+        inj: Boolean(row.guards?.inj),
+        cite: Boolean(row.guards?.cite),
+        human: Boolean(row.guards?.human),
+        rate: Boolean(row.guards?.rate),
+      };
       return {
         id: displayId(row),
         name: row.name,
@@ -188,17 +195,12 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
         rate: new Array(24).fill(0),
         created: epoch(row.submitted_at ?? row.created_at),
         _dbId: row.id,
+        _publishedAt: epoch(row.published_at),
         _model: row.model_key,
         _scope: row.user_scope,
         _purpose: row.purpose,
         know: row.knowledge_names ?? [],
-        guards: {
-          pii: Boolean(row.guards?.pii),
-          inj: Boolean(row.guards?.inj),
-          cite: Boolean(row.guards?.cite),
-          human: Boolean(row.guards?.human),
-          rate: Boolean(row.guards?.rate),
-        },
+        guards,
         spec: {
           tpl: TEMPLATE_BACK[row.template_key] ?? 'blank',
           name: row.name,
@@ -212,13 +214,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
           rules: row.prohibitions,
           know: row.knowledge_names ?? [],
           tools: row.tool_names ?? [],
-          guards: {
-            pii: Boolean(row.guards?.pii),
-            inj: Boolean(row.guards?.inj),
-            cite: Boolean(row.guards?.cite),
-            human: Boolean(row.guards?.human),
-            rate: Boolean(row.guards?.rate),
-          },
+          guards,
           test: null,
         },
       };
@@ -226,13 +222,13 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
     const agentByUuid = new Map(agents.map((agent) => [agent._dbId, agent]));
 
     // 審査中/差し戻しのエージェントを S04 用の「新規登録」申請として組み立てる
-    const reviewMap = new Map<string, { agent: (typeof agents)[number]; stages: Map<string, unknown[]> }>();
+    const reviewMap = new Map<string, { agent: (typeof agents)[number]; version: number; stages: Map<string, unknown[]> }>();
     for (const row of reviewRows.rows) {
       const agent = agentByUuid.get(row.agent_id);
       if (!agent) continue;
       let entry = reviewMap.get(row.agent_id);
       if (!entry) {
-        entry = { agent, stages: new Map() };
+        entry = { agent, version: row.agent_version, stages: new Map() };
         reviewMap.set(row.agent_id, entry);
       }
       const list = entry.stages.get(row.step_key) ?? [];
@@ -240,7 +236,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       entry.stages.set(row.step_key, list);
     }
 
-    const reviewRequests = [...reviewMap.values()].map(({ agent, stages }) => {
+    const reviewRequests = [...reviewMap.values()].map(({ agent, version, stages }) => {
       const stageDefs = [
         ['auto_check', 'auto'],
         ['security', 'sec'],
@@ -309,7 +305,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
           _dbKey: stepKey,
         });
       }
-      const rejected = flow.some((stage) => stage.status === '差し戻し');
+      const rejected = flow.find((stage) => stage.status === '差し戻し');
       return {
         id: `REV-${agent.id}`,
         type: '新規登録',
@@ -327,8 +323,8 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
         checks: [false, false, false, false],
         approvals: [],
         need: 1,
-        note: '',
-        rev: 1,
+        note: rejected?.comment ?? '',
+        rev: version,
         spec: agent.spec,
         prev: null,
         flow,
@@ -370,6 +366,7 @@ export async function registerSampleRoutes(app: FastifyInstance, deps: AppDeps):
       to: row.department,
       until: dateOnly(row.expires_at),
       at: epoch(row.issued_at),
+      _expiresAt: epoch(row.expires_at),
       status: row.status,
       _dbId: row.id,
       _agentId: row.agent_id,

@@ -45,9 +45,16 @@ async function approve(cookie: string, requestId: string) {
 }
 
 interface Bootstrap {
-  agents: Array<{ name: string; status: string; spec: { instr: string } }>;
+  agents: Array<{
+    name: string;
+    status: string;
+    _dbId: string;
+    _publishedAt: number | null;
+    guards: Record<string, boolean>;
+    spec: { instr: string; guards: Record<string, boolean> };
+  }>;
   requests: Array<{ type: string; _dbId: string }>;
-  lendings: unknown[];
+  lendings: Array<{ _dbId: string; _mine: boolean; at: number; _expiresAt: number }>;
   audit: unknown[];
 }
 
@@ -58,6 +65,44 @@ async function bootstrap(cookie: string): Promise<Bootstrap> {
 }
 
 describe('サンプルUI向けまとめ取得の参照範囲', () => {
+  it('公開時刻と安全装置5種をDBから取得し、審査中の案件に公開日を補わない', async () => {
+    const { id, cookieByRole } = await createPublishedAgent(ctx.app);
+    const developer = cookieByRole.developer;
+    const draft = await call(developer, 'POST', '/api/agents', { ...validAgent, name: '公開前の案件' });
+    expect(draft.statusCode).toBe(201);
+    const pendingId = draft.json().id;
+    expect((await call(developer, 'POST', `/api/agents/${pendingId}/submit`)).statusCode).toBe(200);
+    const { agents } = await bootstrap(developer);
+    const published = agents.find((agent) => agent._dbId === id)!;
+    const { rows } = await ctx.pool.query<{ published_at: Date }>('select published_at from agents where id=$1', [id]);
+    expect(published._publishedAt).toBe(rows[0].published_at.getTime());
+    expect(agents.find((agent) => agent._dbId === pendingId)?._publishedAt).toBeNull();
+    expect(published.guards).toEqual(validAgent.guards);
+    expect(published.spec.guards).toEqual(validAgent.guards);
+  });
+
+  it('貸出の発行・期限をミリ秒で返し、同じ対象でも利用者には自分の貸出だけを返す', async () => {
+    const { id, cookieByRole } = await createPublishedAgent(ctx.app);
+    const user = await login(ctx.app, 'user');
+    const admin = cookieByRole.admin;
+    const ownRequest = await requestUse(user, id);
+    expect((await approve(admin, ownRequest)).statusCode).toBe(200);
+    expect((await approve(admin, await requestUse(admin, id))).statusCode).toBe(200);
+    const { rows } = await ctx.pool.query<{ id: string; issued_at: Date; expires_at: Date }>(
+      'select id, issued_at, expires_at from leases where request_id=$1', [ownRequest],
+    );
+    const { lendings } = await bootstrap(user);
+    expect(lendings).toHaveLength(1);
+    expect(lendings[0]).toMatchObject({
+      _dbId: rows[0].id, _mine: true, at: rows[0].issued_at.getTime(), _expiresAt: rows[0].expires_at.getTime(),
+    });
+    expect(lendings[0]._expiresAt).toBeGreaterThan(lendings[0].at);
+    const all = (await bootstrap(admin)).lendings;
+    expect(all).toHaveLength(2);
+    expect(all.find((lease) => lease._dbId === rows[0].id)?._mine).toBe(false);
+    expect((await bootstrap(cookieByRole.developer)).lendings).toHaveLength(0);
+  });
+
   it('一覧APIと同じく、他人の下書き・申請・貸出と全監査ログを返さない', async () => {
     const { id, cookieByRole } = await createPublishedAgent(ctx.app);
     // 差し戻し状態は作成者・管理者・監査担当だけが参照できる。

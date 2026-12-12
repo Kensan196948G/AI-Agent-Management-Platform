@@ -1,10 +1,10 @@
 /**
  * オフラインサンプルV1.2 と実DB（Agent Hub API）を接続するブリッジ。
  *
- * - 画面の見た目・操作はサンプルのまま。データだけをDBの内容に差し替える。
+ * - 原本の操作を維持し、カタログと受払はDBの公開情報・期限・権限に合わせる。
  * - 参照: /api/sample/bootstrap（agents / requests / lendings / audit / notifs）
  * - 書込: 利用申請・承認/却下・返却・段階審査・緊急停止・再開・工房の提出/再提出
- * - 取り下げはAPIがないため画面内だけ（操作時に注意を表示する）
+ * - 取り下げはDBで未対応のため、模擬操作を無効にする
  * - ポリシー/実行監視/脆弱性調査/資産台帳はサンプルのデモデータのまま。
  *
  * サンプル本体（index.html）は改変せず、配信時にこのスクリプトを注入する。
@@ -207,7 +207,8 @@
 
   function login(role) {
     var loginId = ROLE_LOGIN[role] || 'admin';
-    return api('/api/auth/login', { method: 'POST', body: { login: loginId, pin: PIN } }).then(function () {
+    return api('/api/auth/login', { method: 'POST', body: { login: loginId, pin: PIN } }).then(function (data) {
+      sessionUser = data.user;
       sessionRole = role;
     });
   }
@@ -270,6 +271,7 @@
   function refresh(beforeRender) {
     return api('/api/sample/bootstrap').then(function (data) {
       var resumes = pendingResumes(data.agents);
+      S.catalogDepartment = sessionUser ? sessionUser.department : '';
       S.agents = data.agents;
       S.requests = data.requests.concat(resumes);
       S.lendings = data.lendings;
@@ -345,8 +347,8 @@
     'body[data-db-route="dash"] #view .g.g6>.kpi:nth-child(4),body[data-db-route="dash"] #view .g.g6>.kpi:nth-child(5){display:none!important}',
     'body[data-db-route="dash"] #view .row.mt:has(#chart){display:none!important}',
     '#scanmini,#view .ch:has(+ #scanmini){display:none!important}',
+    '#view [data-act="withdraw"]{display:none!important}',
     '#view .ft>span:has(use[href="#i-log"]){display:none!important}',
-    '#view .drawer dl>dt:last-of-type,#view .drawer dl>dd:last-of-type{display:none!important}',
     'body[data-db-route="kill"] #view table.tb tr>:nth-child(3),body[data-db-route="kill"] #view table.tb tr>:nth-child(4){display:none!important}',
     '[data-act="simAnom"],[data-act="tamper"],[data-act="untamper"]{display:none!important}',
   ].join('\n');
@@ -527,6 +529,7 @@
 
   function loadMasters() {
     return api('/api/masters').then(function (masters) {
+      S.catalogMasters = masters;
       masters.tools.forEach(function (tool) {
         toolByKey[tool.key] = tool;
       });
@@ -578,17 +581,12 @@
   }
 
   function parsePeriod(text) {
-    var match = String(text || '').match(/(\d{4}-\d{2}-\d{2})\s*[〜~-]\s*(\d{4}-\d{2}-\d{2})/);
-    if (match) return { start: match[1], end: match[2] };
-    var today = new Date();
-    var end = new Date(today.getTime() + 30 * 86400000);
-    var pad = function (n) {
-      return String(n).padStart(2, '0');
+    if (text === 'custom') return { start: fieldValue('u-start'), end: fieldValue('u-end') };
+    var now = Date.now() + 9 * 3600000;
+    return {
+      start: new Date(now).toISOString().slice(0, 10),
+      end: new Date(now + 30 * 86400000).toISOString().slice(0, 10),
     };
-    var fmt = function (d) {
-      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-    };
-    return { start: fmt(today), end: fmt(end) };
   }
 
   /** まとめ取得APIがタグ対策で行う置換と同じもの。 */
@@ -842,6 +840,8 @@
     var agent = agentByDisplay(element.getAttribute('data-id'));
     if (!agent || !agent._dbId || agent.id !== S.ui.catSel || agent.status !== '稼働中' || S.role === 'audit') return;
     var range = parsePeriod(fieldValue('u-period'));
+    if (!range.start || !range.end || range.end < range.start) return warn('利用期間の開始日と終了日を確認してください');
+    if (!fieldValue('u-to')) return warn('利用部署を入力してください');
     var body = {
       agentId: agent._dbId,
       purpose: fieldValue('u-purpose'),
@@ -1077,17 +1077,8 @@
   }
 
   /* ---------- 取り下げ（APIなし） ---------- */
-  var originalWithdraw = ACT.withdraw;
   ACT.withdraw = function () {
-    var result = originalWithdraw.apply(this, arguments);
-    var confirmButton = document.getElementById('cfok');
-    if (!confirmButton) return result;
-    var proceed = confirmButton.onclick;
-    confirmButton.onclick = function () {
-      proceed.apply(this, arguments);
-      toastError('取り下げは未対応のため、DBには反映されません');
-    };
-    return result;
+    warn('取り下げには対応していません。申請は変更されていません');
   };
 
   /* ---------- 監査ログの検証（S10） ---------- */

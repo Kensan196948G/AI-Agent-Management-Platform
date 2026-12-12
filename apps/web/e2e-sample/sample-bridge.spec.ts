@@ -81,6 +81,129 @@ test('DBのデータがサンプルUIに表示され、監査ログの検証が�
   expect(errors).toEqual([]);
 });
 
+// 申請・返却・緊急停止でSeedの表示内容が変わる前に、読み取りだけで照合する。
+test.describe('S02 公開カタログ', () => {
+  const qa = '社内文書QA';
+  const report = '工事日報の週次要約';
+  const inspection = '脆弱性照合レポート';
+  const published = [qa, report, inspection];
+
+  async function expectCards(page: Page, expected: string[]) {
+    const cards = page.locator('#cards .acard');
+    await expect(cards).toHaveCount(expected.length);
+    await expect.poll(async () => (await cards.locator('.hd b').allInnerTexts()).sort())
+      .toEqual([...expected].sort());
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await openApp(page);
+    await page.locator('#nav [data-r="catalog"]').click();
+    await expectCards(page, published);
+  });
+
+  test('6ロールとも公開3件だけを掲載し、監査担当は申請できない', async ({ page }) => {
+    for (const role of ['user', 'dev', 'sec', 'approver', 'audit', 'admin']) {
+      const refreshed = page.waitForResponse('**/api/sample/bootstrap');
+      await page.selectOption('#role', role);
+      const { generatedAt } = await (await refreshed).json();
+      await page.waitForFunction((time) =>
+        (window as unknown as { __DB?: { generatedAt: string } }).__DB?.generatedAt === time, generatedAt);
+      await expectCards(page, published);
+      await page.locator('#cards .acard').filter({ hasText: qa }).click();
+      const drawer = page.locator('.drawer');
+      await expect(drawer).toContainText(qa);
+      const apply = drawer.locator('[data-act="requestUse"]');
+      if (role === 'audit') {
+        await expect(drawer.locator('[data-act="requestUse"]:visible:enabled')).toHaveCount(0);
+      } else {
+        await expect(apply).toBeVisible();
+        await expect(apply).toBeEnabled();
+      }
+      await drawer.locator('[data-act="closeDrawer"]').click();
+    }
+  });
+
+  test('名前・ID・目的・部署・道具を検索し、レベルと分類で絞り込み、0件から復帰できる', async ({ page }) => {
+    const input = page.locator('[data-in="catQ"]');
+    const clear = page.getByRole('button', { name: '条件をクリア' });
+    for (const [query, name] of [
+      ['社内文書', qa], ['agt-2026-0002', report], ['根拠', qa], ['来週の予定', report],
+      ['管理本部', qa], ['規程文書検索', qa],
+    ]) {
+      await input.fill(query);
+      await expectCards(page, [name]);
+    }
+    await input.fill('該当なし999');
+    await expectCards(page, []);
+    await expect(page.locator('#view')).toContainText('エージェントがありません');
+    await clear.click();
+    await expect(input).toHaveValue('');
+    await expectCards(page, published);
+    for (const [level, names] of [
+      ['L0', []], ['L1', [qa]], ['L2', [report, inspection]], ['L3', []], ['L4', []],
+    ] as Array<[string, string[]]>) {
+      await page.getByRole('button', { name: level, exact: true }).click();
+      await expectCards(page, names);
+    }
+    await clear.click();
+    await expectCards(page, published);
+    for (const [category, names] of [
+      ['IT', [inspection]], ['業務', [qa, report]], ['セキュリティ', []], ['すべて', published],
+    ] as Array<[string, string[]]>) {
+      const chip = page.locator(`[data-act="catCat"][data-v="${category}"]`);
+      await chip.click();
+      await expect(chip.locator('.n')).toHaveText(String(names.length));
+      await expectCards(page, names);
+    }
+  });
+
+  test('幅1024pxで横スクロールがなく、カードと詳細のID・道具数・登録内容が公開台帳と一致する', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const fitsPage = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    await expect.poll(fitsPage).toBe(true);
+    const response = await page.request.get('/api/agents?view=catalog');
+    expect(response.status()).toBe(200);
+    const { agents } = await response.json();
+    expect(agents).toHaveLength(3);
+    const drawer = page.locator('.drawer');
+    for (const agent of agents) {
+      const card = page.locator('#cards .acard').filter({ hasText: agent.name });
+      const fields = [agent.name, agent.agentId, agent.department, 'L' + agent.riskLevel, 'v' + agent.version];
+      for (const field of [...fields, '道具 ' + agent.tools.length]) await expect(card).toContainText(field);
+      await card.click();
+      await expect(drawer).toBeVisible();
+      const text = await drawer.innerText();
+      expect(text.split(agent.agentId)).toHaveLength(2);
+      for (const field of [
+        ...fields, agent.purpose, agent.ownerName, agent.deputyName,
+        '公開日', '利用範囲', '代わりの人', '使う道具', '参照する知識', '安全装置',
+      ]) expect(text).toContain(field);
+      await expect.poll(fitsPage).toBe(true);
+      await drawer.locator('[data-act="closeDrawer"]').click();
+    }
+  });
+
+  test('基盤管理者の詳細で実貸出の発行日時・期限を日本時間で示し、時間数を小数第1位に丸める', async ({ page }) => {
+    await expect(page.locator('#role')).toHaveValue('admin');
+    const response = await page.request.get('/api/sample/bootstrap');
+    expect(response.status()).toBe(200);
+    const { lendings } = await response.json();
+    const lease = lendings.find((item: { agent: string }) => item.agent === 'AGT-2026-0001');
+    expect(lease).toBeDefined();
+    expect(Number.isSafeInteger(lease.at)).toBe(true);
+    expect(Number.isSafeInteger(lease._expiresAt)).toBe(true);
+    expect(lease._expiresAt).toBeGreaterThan(lease.at);
+    const hours = Math.round((lease._expiresAt - lease.at) / 360_000) / 10;
+    const jst = (ms: number) => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+    await page.locator('#cards .acard').filter({ hasText: qa }).click();
+    const drawer = page.locator('.drawer');
+    await expect(drawer).toContainText(jst(lease.at));
+    await expect(drawer).toContainText(jst(lease._expiresAt));
+    const duration = (await drawer.innerText()).match(/鍵の有効期限\s*(\d+(?:\.\d)?)時間/);
+    expect(Number(duration?.[1])).toBe(hours);
+  });
+});
+
 test('DB版は前の画面状態を読まず保存もせず、原本とテーマ設定を維持する', async ({ page, request }) => {
   const raw = await request.get('/raw');
   // 保存済みの旧データを削除せず、配信した原本からの読み取りを遮断する。
@@ -168,7 +291,14 @@ test('S02→S05 利用申請・承認・鍵発行がDBに反映される', async
   await page.waitForTimeout(500);
   const purpose = `E2E: DBブリッジ経由の利用申請 ${Date.now()}`;
   await page.locator('#u-purpose').fill(purpose);
-  // 固定日付の選択肢は期限が来ると過去になるため、当日起点の選択肢を使う。
+  const me = await (await page.request.get('/api/auth/me')).json();
+  await expect(page.locator('#u-to')).toHaveValue(me.user.department);
+  await page.locator('#u-period').selectOption('custom');
+  await page.locator('#u-start').fill('2030-05-02');
+  await page.locator('#u-end').fill('2030-05-01');
+  await page.locator('[data-act="requestUse"]').click();
+  await expect(page.getByText(/開始日と終了日を確認/)).toBeVisible();
+  await expect(page.locator('#u-purpose')).toHaveValue(purpose);
   await page.locator('#u-period').selectOption({ label: '1か月（試行）' });
   await page.locator('[data-act="requestUse"]').click();
   await page.waitForTimeout(2000);
@@ -201,6 +331,23 @@ test('S02→S05 利用申請・承認・鍵発行がDBに反映される', async
   const saved = body.requests.find((item) => item.requestNo === requestNo);
   expect(saved?.status).toBe('approved');
   expect(saved?.lease?.status).toBe('active');
+  // 受払の表示と実際の権限が一致する。本人の貸出だけを返却できる。
+  await page.locator('[data-act="lendTab"][data-v="l"]').click();
+  const loans = page.locator('tr').filter({ hasText: '社内文書QA' });
+  await expect(loans.first().locator('[data-act="returnLend"]')).toBeDisabled();
+  await switchRole(page, 'user');
+  await page.locator('[data-act="lendTab"][data-v="l"]').click();
+  const mine = loans.first().locator('[data-act="returnLend"]');
+  await expect(mine).toBeEnabled();
+  await expect(loans.first()).toContainText('鍵の有効期限');
+  await expect(loans.first()).not.toContainText('8時間・都度発行');
+  const returned = page.waitForResponse('**/api/leases/*/return');
+  await mine.click();
+  expect((await returned).status()).toBe(200);
+  const after = await (await request.get('/api/usage-requests')).json();
+  expect(after.requests.find((r: { requestNo: string }) => r.requestNo === requestNo)).toMatchObject({
+    status: 'returned', lease: { status: 'returned' },
+  });
 });
 
 test('S09 全体停止の取消と停止処理中の再選択で重複送信せず、失敗時は停止完了を表示しない', async ({ page }) => {
@@ -397,6 +544,8 @@ test('S03 差し戻し後の再提出がDBに第2版として反映される', a
     return S.requests.find((item) => item.type === '新規登録' && item.title.startsWith(name))?.id ?? '';
   }, target!.name);
   expect(reviewId).not.toBe('');
+  await page.locator('#nav [data-r="lab"]').click();
+  await expect(page.locator('.qi').filter({ hasText: name })).toContainText('E2E: 再提出の確認のため差し戻し');
   await page.getByText('審査・最終承認').first().click();
   await page.evaluate((id) => {
     (window as unknown as { __S: { ui: { flowSel: string } } }).__S.ui.flowSel = id;
@@ -421,6 +570,10 @@ test('S03 差し戻し後の再提出がDBに第2版として反映される', a
   await apiLogin(request);
   const saved = (await (await request.get(`/api/agents/${target!.id}`)).json()).agent;
   expect(saved.instructions).toBe(markup);
+  await page.locator('.wzdone [data-act="openFlow"]').click();
+  await expect(page.locator('.pcard.sel')).toContainText(name);
+  await expect(page.locator('#view')).toContainText('第2版');
+
 });
 
 test('S04 L3の試験運用を利用者が承認できる', async ({ page, request }) => {
