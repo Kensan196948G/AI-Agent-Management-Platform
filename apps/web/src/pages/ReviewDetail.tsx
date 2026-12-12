@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   GUARDS,
   ROLE_LABEL,
@@ -45,6 +45,7 @@ function stepBadge(step: ReviewStep) {
 
 export function ReviewDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { masters } = useMasters();
   const { push } = useToast();
@@ -91,7 +92,10 @@ export function ReviewDetailPage() {
       if (result.result.published) {
         push('ok', `公開しました（${result.result.agentCode}）`);
       } else if (decision === 'rejected') {
-        push('ok', '差し戻しました。開発者に理由が通知されます');
+        // 差し戻した瞬間に審査担当者は詳細を参照できなくなる。
+        push('ok', '差し戻しました。開発者は工房で理由を確認できます');
+        navigate('/review', { replace: true });
+        return;
       } else {
         push('ok', '承認しました。次の段階へ進みます');
       }

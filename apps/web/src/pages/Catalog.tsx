@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ROLE_LABEL, SCOPES, type AgentDetail, type AgentSummary } from '@agenthub/shared';
 import { api, ApiError } from '../api';
@@ -28,10 +28,11 @@ export function CatalogPage() {
   const debounced = useDebounced(query, 250);
   const { data, error, loading, reload } = useFetch(() => api.agents({ view: 'catalog', q: debounced, level }), [debounced, level]);
 
-  const [selected, setSelected] = useState<AgentSummary | null>(null);
+  const [selected, setSelected] = useState<(AgentSummary & { generation: number }) | null>(null);
   const [detail, setDetail] = useState<AgentDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const selection = useRef(0);
   const [createdRequest, setCreatedRequest] = useState<string | null>(null);
 
   const toolName = useMemo(() => new Map((masters?.tools ?? []).map((tool) => [tool.key, tool])), [masters]);
@@ -41,21 +42,32 @@ export function CatalogPage() {
   );
 
   const openAgent = async (agent: AgentSummary) => {
-    setSelected(agent);
+    // 同じ対象を開き直した場合も、以前の通信結果で現在の表示を上書きしない。
+    const current = ++selection.current;
+    setSelected({ ...agent, generation: current });
     setDetail(null);
     setDetailError(null);
     setDetailLoading(true);
     try {
-      const result = await api.agent(agent.id);
-      setDetail(result.agent);
+      const { agent: loaded } = await api.agent(agent.id);
+      if (current !== selection.current) return;
+      if (loaded.id !== agent.id) {
+        setDetailError('選択したエージェントと詳細が一致しません。一覧を更新してください。');
+      } else if (loaded.status !== 'published') {
+        setDetailError('このエージェントは公開中ではありません。一覧を更新してください。');
+      } else {
+        setDetail(loaded);
+      }
     } catch (err) {
+      if (current !== selection.current) return;
       setDetailError(err instanceof Error ? err.message : '詳細を取得できませんでした');
     } finally {
-      setDetailLoading(false);
+      if (current === selection.current) setDetailLoading(false);
     }
   };
 
   const close = () => {
+    selection.current++;
     setSelected(null);
     setDetail(null);
     setDetailError(null);
@@ -156,7 +168,7 @@ export function CatalogPage() {
         <Drawer title={selected.name} onClose={close}>
           {detailLoading ? <LoadingBlock lines={4} /> : null}
           {detailError ? <ErrorState error={new Error(detailError)} /> : null}
-          {detail ? (
+          {detail && detail.id === selected.id ? (
             <>
               <div className="row" style={{ marginBottom: 10 }}>
                 <LevelBadge level={detail.riskLevel} />
@@ -229,8 +241,12 @@ export function CatalogPage() {
               <div className="divider" />
               {canRequest ? (
                 <RequestForm
-                  agent={detail}
+                  agent={selected}
                   onDone={(requestNo) => {
+                    if (selected.generation !== selection.current) {
+                      push('ok', selected.name + ' の利用申請を受け付けました（' + requestNo + '）');
+                      return;
+                    }
                     push('ok', '利用申請を受け付けました');
                     setCreatedRequest(requestNo);
                     close();
@@ -270,7 +286,7 @@ export function CatalogPage() {
   );
 }
 
-function RequestForm({ agent, onDone }: { agent: AgentDetail; onDone: (requestNo: string) => void }) {
+function RequestForm({ agent, onDone }: { agent: AgentSummary; onDone: (requestNo: string) => void }) {
   const { user } = useAuth();
   const { masters } = useMasters();
   const [purpose, setPurpose] = useState('');

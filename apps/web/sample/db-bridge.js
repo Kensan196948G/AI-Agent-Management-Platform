@@ -267,7 +267,7 @@
     });
   }
 
-  function refresh() {
+  function refresh(beforeRender) {
     return api('/api/sample/bootstrap').then(function (data) {
       var resumes = pendingResumes(data.agents);
       S.agents = data.agents;
@@ -280,6 +280,7 @@
         return Math.max(next, Number(String(item.id).replace(/\D/g, '')) + 1);
       }, 2000);
       alignScreenState();
+      if (typeof beforeRender === 'function') beforeRender();
       window.__DB = { source: data.source, generatedAt: data.generatedAt };
       // サンプル内部のrenderは非公開のため、hashchangeで再描画させる
       window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -480,6 +481,8 @@
     // サンプルは選択変更でも #view を丸ごと描き直す。
     new MutationObserver(renderStopState).observe(document.getElementById('view'), { childList: true });
     renderStopState();
+    new MutationObserver(renderWriteState).observe(document.getElementById('view'), { childList: true });
+    renderWriteState();
     if (!document.getElementById('db-bridge-style')) {
       var style = document.createElement('style');
       style.id = 'db-bridge-style';
@@ -551,7 +554,7 @@
       })
       .then(task)
       .catch(function (error) {
-        // 画面は先に進むため、DBに反映されなかったことは閉じるまで表示する。
+        // 失敗時は案内を残し、最新の状態を取得する。
         toastError('反映できませんでした: ' + (error && error.message ? error.message : String(error)), true);
         if (MODE === 'production') {
           // 本番ではデモPINで入り直せないため、ログイン中のアカウントを取り直す（未ログインならログイン画面へ）。
@@ -776,33 +779,83 @@
     roleSelect.addEventListener('change', syncRole);
   }
 
-  /* ---------- 利用申請（カタログ） ---------- */
-  var originalRequestUse = ACT.requestUse;
-  ACT.requestUse = function (element) {
-    var displayId = element.getAttribute('data-id');
-    var agent = agentByDisplay(displayId);
-    var purposeEl = document.getElementById('u-purpose');
-    var toEl = document.getElementById('u-to');
-    var periodEl = document.getElementById('u-period');
-    var purpose = purposeEl ? purposeEl.value.trim() : '';
-    var to = toEl ? toEl.value : '';
-    var period = periodEl ? periodEl.value : '';
-    var result = originalRequestUse.apply(this, arguments);
-    if (!agent || !purpose) return result;
-    run(function () {
-      var range = parsePeriod(period);
-      return api('/api/usage-requests', {
-        method: 'POST',
-      body: {
-        agentId: agent._dbId,
-        purpose: purpose,
-        department: to,
-        periodStart: range.start,
-        periodEnd: range.end,
-      },
-      }).then(refresh);
+  // DB操作は原本の模擬承認・架空の採番を通さない。確認中の再描画でも連打を防ぐ。
+  var pendingWrite = false;
+  var writeActions = ['wzSubmit', 'wzPrev', 'stApprove', 'stReject', 'approve', 'reject', 'requestUse', 'returnLend'];
+
+  function usageDenied(request) {
+    return request && request._kind === 'usage' &&
+      !(S.role === 'admin' || (S.role === 'approver' && request.lv < 2));
+  }
+
+  function renderWriteState() {
+    var denied = usageDenied(selectedRequest());
+    writeActions.forEach(function (name) {
+      document.querySelectorAll('#view [data-act="' + name + '"]').forEach(function (button) {
+        var forbidden = denied && (name === 'approve' || name === 'reject');
+        if (pendingWrite || forbidden) {
+          if (!button.disabled) button.dataset.dbLocked = '1';
+          button.disabled = true;
+          if (forbidden) button.title = 'この利用申請を判断する権限がありません';
+        } else if (button.dataset.dbLocked) {
+          delete button.dataset.dbLocked;
+          button.disabled = false;
+        }
+      });
     });
-    return result;
+    if (S.ui.wz && S.ui.wz.submitted) {
+      var submit = document.querySelector('#view [data-act="wzSubmit"]');
+      if (submit) submit.disabled = true;
+    }
+    var note = document.querySelector('#view .wzdone .small');
+    if (note) note.textContent = '自動チェックが完了しました。審査の進み具合を確認できます。';
+  }
+
+  function confirmed(message) {
+    var notification = document.createElement('div');
+    notification.className = 'toast';
+    notification.setAttribute('role', 'status');
+    notification.textContent = message;
+    document.getElementById('toasts').appendChild(notification);
+    setTimeout(function () { notification.remove(); }, 4500);
+  }
+
+  function writeOnce(task) {
+    if (pendingWrite) return;
+    pendingWrite = true;
+    renderWriteState();
+    run(task).finally(function () {
+      pendingWrite = false;
+      renderWriteState();
+    });
+  }
+
+  function reloadConfirmed(message) {
+    confirmed(message);
+    return refresh().catch(function () {
+      toastError('処理は完了しましたが一覧を更新できません。再読み込みしてください', true);
+    });
+  }
+
+  /* ---------- 利用申請（カタログ） ---------- */
+  ACT.requestUse = function (element) {
+    var agent = agentByDisplay(element.getAttribute('data-id'));
+    if (!agent || !agent._dbId || agent.id !== S.ui.catSel || agent.status !== '稼働中' || S.role === 'audit') return;
+    var range = parsePeriod(fieldValue('u-period'));
+    var body = {
+      agentId: agent._dbId,
+      purpose: fieldValue('u-purpose'),
+      department: fieldValue('u-to'),
+      periodStart: range.start,
+      periodEnd: range.end,
+    };
+    writeOnce(function () {
+      return api('/api/usage-requests', { method: 'POST', body: body }).then(function (data) {
+        if (!data || !data.requestNo) throw new Error('申請番号を確認できません');
+        if (S.ui.catSel === agent.id) S.ui.catSel = null;
+        return reloadConfirmed('利用申請を受け付けました（' + data.requestNo + '）');
+      });
+    });
   };
 
   /* ---------- 受払の承認/却下 ---------- */
@@ -811,95 +864,75 @@
       return item.id === S.ui.reqSel;
     })[0];
   }
+
+  function decideUsage(request, decision) {
+    if (usageDenied(request) || request.status !== '審査中') return;
+    var approve = decision === 'approved';
+    if (approve && !request.checks.every(Boolean)) return;
+    var comment = approve ? '' : fieldValue('rej-note');
+    if (!approve && !comment) return warn('差し戻しの理由を入力してください');
+    writeOnce(function () {
+      return api('/api/usage-requests/' + request._dbId + '/decision', {
+        method: 'POST',
+        body: { decision: decision, comment: comment },
+      }).then(function (data) {
+        if (!data || data.requestId !== request._dbId || data.status !== decision ||
+            (approve && (!data.lease || data.lease.agentId !== request._agentId || data.lease.status !== 'active'))) {
+          throw new Error('利用申請の判断結果を確認できません');
+        }
+        if (S.ui.reqSel === request.id) S.ui.reqSel = null;
+        S.ui.lastIssue = null;
+        return reloadConfirmed(request.id + (approve ? ' を承認しました' : ' を差し戻しました'));
+      });
+    });
+  }
+
   var originalApprove = ACT.approve;
   ACT.approve = function () {
     var request = selectedRequest();
-    var result = originalApprove.apply(this, arguments);
-    if (request && request.type === '再開申請' && request.status === '承認済') {
-      resume(request);
-      return result;
+    if (!request || pendingWrite) return;
+    if (request._kind === 'usage') return decideUsage(request, 'approved');
+    if (request.type === '再開申請' && request.approvals.length + 1 >= request.need) {
+      if (request.checks.every(Boolean)) resume(request);
+      return;
     }
-    if (!request || request._kind !== 'usage') return result;
-    run(function () {
-      return api('/api/usage-requests/' + request._dbId + '/decision', {
-        method: 'POST',
-        body: { decision: 'approved', comment: '' },
-      }).then(refresh);
-    });
-    return result;
+    return originalApprove.apply(this, arguments);
   };
   var originalReject = ACT.reject;
   ACT.reject = function () {
     var request = selectedRequest();
-    var noteEl = document.getElementById('rej-note');
-    var note = noteEl ? noteEl.value.trim() : '';
-    var result = originalReject.apply(this, arguments);
-    if (!request || request._kind !== 'usage' || !note) return result;
-    run(function () {
-      return api('/api/usage-requests/' + request._dbId + '/decision', {
-        method: 'POST',
-        body: { decision: 'rejected', comment: note },
-      }).then(refresh);
-    });
-    return result;
+    if (!request || pendingWrite) return;
+    if (request._kind === 'usage') return decideUsage(request, 'rejected');
+    return originalReject.apply(this, arguments);
   };
 
   /* ---------- 段階審査（S04） ---------- */
-  function selectedFlow() {
-    return S.requests.filter(function (item) {
-      return item.id === S.ui.flowSel;
-    })[0];
-  }
-  function currentStage(request) {
-    if (!request || !request.flow) return null;
-    return request.flow.filter(function (stage) {
-      return stage.status === '進行中' || stage.status === '実行中';
-    })[0];
-  }
   function decideReview(decision) {
-    var request = selectedFlow();
-    var stage = currentStage(request);
+    var request = S.requests.find(function (item) { return item.id === S.ui.flowSel && item._kind === 'review'; });
+    if (!request) return;
+    var stage = request.flow.find(function (item) { return item.status === '進行中'; });
+    if (!stage || !STAGE_TO_STEP[stage.k]) return;
+    var approve = decision === 'approved';
+    var action = document.querySelector(approve ? '[data-act="stApprove"]' : '[data-act="stReject"]');
+    if (!action || action.disabled || (approve && !stage.checks.every(Boolean))) return;
     var comment = String(S.ui.stCm || '').trim();
-    if (!request || request._kind !== 'review' || !stage) return null;
-    var stepKey = STAGE_TO_STEP[stage.k];
-    if (!stepKey) return null;
-    return {
-      request: request,
-      stepKey: stepKey,
-      comment: comment,
-      decision: decision,
-    };
+    if (!approve && comment.length < 3) return warn('差し戻しの理由は3文字以上で記入してください');
+    var path = '/api/agents/' + request._dbId + '/reviews/' + STAGE_TO_STEP[stage.k] + '/decision';
+    writeOnce(function () {
+      return api(path, { method: 'POST', body: { decision: decision, comment: comment } }).then(function (data) {
+        var result = data && data.result;
+        if (!result || (approve ? ['current', 'approved'].indexOf(result.stepStatus) < 0 : result.stepStatus !== 'rejected')) {
+          throw new Error('審査結果を確認できません');
+        }
+        if (S.ui.flowSel === request.id) S.ui.stCm = '';
+        var message = !approve ? '差し戻しました' : result.published ? '最終承認し公開しました' :
+          result.stepStatus === 'current' ? '1人目の承認を記録しました。別の担当者の承認が必要です' : '承認しました';
+        return reloadConfirmed(request.id + ' を' + message);
+      });
+    });
   }
-  var originalStApprove = ACT.stApprove;
-  ACT.stApprove = function () {
-    var payload = decideReview('approved');
-    var stage = currentStage(selectedFlow());
-    var before = stage ? stage.by.length : 0;
-    var result = originalStApprove.apply(this, arguments);
-    // チェックリスト未確認などで画面が拒否した操作は送らない。
-    if (!payload || stage.by.length === before) return result;
-    run(function () {
-      return api('/api/agents/' + payload.request._dbId + '/reviews/' + payload.stepKey + '/decision', {
-        method: 'POST',
-        body: { decision: 'approved', comment: payload.comment },
-      }).then(refresh);
-    });
-    return result;
-  };
-  var originalStReject = ACT.stReject;
-  ACT.stReject = function () {
-    var payload = decideReview('rejected');
-    var stage = currentStage(selectedFlow());
-    var result = originalStReject.apply(this, arguments);
-    if (!payload || stage.status !== '差し戻し') return result;
-    run(function () {
-      return api('/api/agents/' + payload.request._dbId + '/reviews/' + payload.stepKey + '/decision', {
-        method: 'POST',
-        body: { decision: 'rejected', comment: payload.comment },
-      }).then(refresh);
-    });
-    return result;
-  };
+  ACT.stApprove = function () { decideReview('approved'); };
+  ACT.stReject = function () { decideReview('rejected'); };
 
   /* ---------- 送信前の確認（APIが拒否する操作を、画面の成功表示にしない） ---------- */
   function warn(message) {
@@ -923,30 +956,33 @@
   }
 
   /* ---------- 返却（S05） ---------- */
-  var originalReturn = ACT.returnLend;
   ACT.returnLend = function (element) {
-    // サンプル側が一覧から取り除く前に、対象の貸出を控える。
     var lease = S.lendings[Number(element.getAttribute('data-i'))];
-    var result = originalReturn.apply(this, arguments);
-    if (!lease || !lease._dbId) return result;
-    run(function () {
+    if (!lease || !lease._dbId) return;
+    writeOnce(function () {
       return api('/api/leases/' + lease._dbId + '/return', {
         method: 'POST',
         body: { reason: '受払・承認画面から返却' },
-      }).then(refresh);
+      }).then(function (result) {
+        if (!result || result.ok !== true) throw new Error('返却結果を確認できません');
+        return reloadConfirmed('返却しました。鍵を失効しました');
+      });
     });
-    return result;
   };
 
   /* ---------- 再開（S09 → S05） ---------- */
   function resume(request) {
     var agent = agentByDisplay(request.agent);
-    if (!agent || !agent._dbId) return;
-    run(function () {
+    if (!agent || !agent._dbId || S.role !== 'admin') return;
+    writeOnce(function () {
       return api('/api/agents/' + agent._dbId + '/resume', {
         method: 'POST',
         body: { reason: request.purpose },
-      }).then(refresh);
+      }).then(function (result) {
+        if (!result || result.ok !== true) throw new Error('再開結果を確認できません');
+        if (S.ui.reqSel === request.id) S.ui.reqSel = null;
+        return reloadConfirmed('再開を承認しました');
+      });
     });
   }
 
@@ -1078,47 +1114,67 @@
   };
 
   /* ---------- 工房の提出（新規・差し戻し後の再提出） ---------- */
-  var originalSubmit = ACT.wzSubmit;
+  // 保存だけが成功した場合は同じ下書きを修正して再提出する。
   ACT.wzSubmit = function () {
     var wizard = S.ui.wz;
+    if (!wizard || wizard.step !== 7 || S.role !== 'dev' || wizard.submitted) return;
+    var sig = SHA(JSON.stringify([wizard.tpl, wizard.know, wizard.tools, wizard.guards, wizard.instr, wizard.rules])).slice(0, 16);
+    if (!wizard.test || wizard.test.running || wizard.test.sig !== sig) {
+      return warn('提出の前に、最新の内容でテストを実行してください');
+    }
     var payload = buildAgentPayload(wizard);
-    var editing = wizard && wizard.editing ? agentByDisplay(wizard.editing) : null;
-    var result = originalSubmit.apply(this, arguments);
-    // サンプル側が提出を受け付けると、ウィザードは完了ステップ(8)になる。
-    if (!payload || !wizard || wizard.step !== 8) return result;
-    run(function () {
-      var save =
-        editing && editing._dbId
-          ? api('/api/agents/' + editing._dbId)
-              .then(function (detail) {
-                var body = restoreOriginalText(payload, detail.agent);
-                return api('/api/agents/' + editing._dbId, { method: 'PUT', body: body });
-              })
-              .then(function () {
-                return { id: editing._dbId };
-              })
-          : api('/api/agents', { method: 'POST', body: payload });
-      return save
-        .then(function (saved) {
-          return api('/api/agents/' + saved.id + '/submit', { method: 'POST', body: {} });
-        })
-        .then(refresh);
+    var editing = wizard.editing && agentByDisplay(wizard.editing);
+    if (wizard.editing && (!editing || !editing._dbId)) return warn('再提出する対象が見つかりません');
+    var id = editing ? editing._dbId : wizard.savedDraftId;
+    writeOnce(function () {
+      var save = id
+        ? api('/api/agents/' + id).then(function (detail) {
+            return api('/api/agents/' + id, { method: 'PUT', body: restoreOriginalText(payload, detail.agent) });
+          })
+        : api('/api/agents', { method: 'POST', body: payload });
+      return save.then(function (saved) {
+        if (!id) {
+          if (!saved || !saved.id) throw new Error('下書きの保存結果を確認できません');
+          id = wizard.savedDraftId = saved.id;
+        } else if (!saved || !saved.agent || saved.agent.id !== id) {
+          throw new Error('下書きの更新結果を確認できません');
+        }
+        return api('/api/agents/' + id + '/submit', { method: 'POST', body: {} });
+      }).then(function (data) {
+        if (!data || !data.agent || data.agent.id !== id || data.agent.status !== 'in_review') {
+          throw new Error('提出結果を確認できません');
+        }
+        wizard.submitted = true;
+        // 原本の仮番号を使わず、一覧に反映された同一UUIDの審査だけを案内する。
+        return refresh(function () {
+          var review = S.requests.find(function (item) { return item._kind === 'review' && item._dbId === id; });
+          if (!review || S.requests.filter(function (item) { return item.id === review.id; }).length !== 1) {
+            throw new Error('審査番号を特定できません');
+          }
+          if (S.ui.wz !== wizard || wizard.step !== 7) return;
+          wizard.step = 8;
+          wizard.rev = data.agent.version;
+          wizard.doneReq = review.id;
+          wizard.doneMsg = review.id + ' ・ ' + review.agent + ' ・ L' + review.lv;
+          S.ui.flowSel = review.id;
+        }).catch(function () {
+          toastError('提出済みですが審査一覧を確認できません。再提出せず再読み込みしてください', true);
+        });
+      });
     });
-    return result;
   };
 
   guard('requestUse', function () {
     var purpose = fieldValue('u-purpose');
-    return purpose && purpose.length < 5 ? '利用目的は5文字以上で記入してください' : '';
+    return purpose.length < 5 ? '利用目的は5文字以上で記入してください' : '';
   });
   guard('doKill', function () {
     var reason = fieldValue('kreason');
     if (reason.length < 5) return '停止理由は5文字以上で記入してください';
     return reason.length > 500 ? '停止理由は500文字以内で記入してください' : '';
   });
-  guard('stReject', function () {
-    var comment = String(S.ui.stCm || '').trim();
-    return comment && comment.length < 3 ? '差し戻しの理由は3文字以上で記入してください' : '';
+  guard('wzGo', function () {
+    return pendingWrite ? '処理が完了するまでお待ちください' : '';
   });
   guard('wzSubmit', function () {
     var wizard = S.ui.wz || {};
@@ -1136,6 +1192,7 @@
     if (!request || request.type !== '再開申請') return '';
     var completes = request.approvals.length + 1 >= request.need;
     // DBの再開APIは基盤管理者のみ。監査ログの実行者がずれないよう、完了させる承認は管理者本人に限る。
+    if (!completes && S.role === 'admin') return '最初の承認は業務部門の承認者が行ってください';
     return completes && S.role !== 'admin' ? '再開の承認を完了できるのは基盤管理者です' : '';
   });
 
